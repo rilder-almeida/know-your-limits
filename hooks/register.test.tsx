@@ -3195,6 +3195,13 @@ describe('[Success] When: the session has a prompt cache ; Should: write its cac
       cache: { state: 'cold', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
     },
     {
+      name: '[Success] When: the deadline passes between two heartbeats ; Should: write cold at that moment',
+      kept: null,
+      steps: [{ measure: { ...CACHE_1H, expiresAt: NOW + 3 * MIN + 12_000 } }, { state: 'idle' }, { advance: 3 * MIN + 12_000 }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: new Date(NOW + 3 * MIN + 12_000).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
       name: '[Success] When: the mod reloads during a turn ; Should: write busy and active at the next heartbeat',
       kept: { status: 'busy', cache: null },
       steps: [{ measure: CACHE_1H }, { advance: MINUTE }],
