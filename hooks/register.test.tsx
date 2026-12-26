@@ -2131,6 +2131,24 @@ describe('the resume segment over time', () => {
       fail: undefined,
     },
     {
+      name: '[Success] When: the idle implementer grew past the context it began editing at ; Should: draw the segment with its mark',
+      options: {},
+      steps: [
+        { list: [agent(A, 'impl-a', LEFT_3M12)] },
+        { edit: A },
+        { list: [agent(A, 'impl-a', { ...LEFT_3M12, tokenCount: 200_000 })] },
+        { report: A },
+        { look: true },
+        { count: true },
+        { advance: 12_001 },
+        { look: true },
+      ],
+      segments: ['⟲ <4m!', '⟲ <3m!'],
+      draws: 1,
+      writes: 0,
+      fail: undefined,
+    },
+    {
       name: '[Success] When: the cache of the idle implementer reaches its deadline ; Should: drop the segment then and redraw no more',
       options: {},
       steps: [
@@ -2583,7 +2601,7 @@ describe('the resume segment over time', () => {
         } else if ('start' in step) {
           await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
         } else if ('look' in step) {
-          seen.push((await band.find({ type: 'Text', text: /^\s*⟲ <\d+m$/ }))?.text.trim() ?? null)
+          seen.push((await band.find({ type: 'Text', text: /^\s*⟲ <\d+m!?( \+\d+)?$/ }))?.text.trim() ?? null)
         } else if ('count' in step) {
           drawn.count = 0
           written.count = 0
