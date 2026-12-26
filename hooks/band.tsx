@@ -203,9 +203,7 @@ const resume = (band: BandInput): Span | null => {
   }
 
   const isPast = newest.context > newest.began
-  const warm = Object.values(idleOf(band.implementers)).filter(
-    one => one !== undefined && one.id !== newest.id && isWarm(deadlineOf(one), band.now),
-  ).length
+  const warm = Object.values(idleOf(band.implementers)).filter(one => one.id !== newest.id && isWarm(deadlineOf(one), band.now)).length
 
   return { text: `   ⟲ ${bound}${isPast ? '!' : ''}${warm > 0 ? ` +${warm}` : ''}`, color: isPast ? COLORS.warm : COLORS.ok }
 }
