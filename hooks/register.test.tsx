@@ -2959,6 +2959,7 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
     refused: [] as string[],
     refusedOnce: [] as string[],
     writesRefused: 0,
+    usageRefused: 0,
     promptCache: undefined as SessionPromptCache | undefined,
   }
   const disk = diskOf(files, extra.manifest)
@@ -3018,6 +3019,12 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
       },
       'session.usage': () => {
         counted.usages += 1
+
+        if (live.usageRefused > 0) {
+          live.usageRefused -= 1
+
+          return { deny: 'usage down' }
+        }
 
         return live.isUsageDown
           ? { deny: 'usage down' }
@@ -3254,6 +3261,26 @@ describe('[Success] When: the session has a prompt cache ; Should: write its cac
       expect(about(logs, SHARED)).toEqual([])
     })
   }
+})
+
+test('[Fail] When: the usage read in the redraw timer fails ; Should: log it, drop ↵ at its deadline and write cold', async ($, on) => {
+  const files: Files = {}
+  const { clock, live, logs } = await sharing($, on, files)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const look = async () => (await band.find({ type: 'Text', text: /^\s*↵ <\d+m$/ }))?.text.trim() ?? null
+
+  await shareStep($, live, clock, { measure: { ...CACHE_1H, expiresAt: NOW + 3 * MIN + 12_000 } })
+  await shareStep($, live, clock, { state: 'idle' })
+  live.usageRefused = 1
+  await clock.advance(12_001)
+  const shown = await look()
+  await clock.advance(3 * MIN)
+
+  expect([shown, await look()]).toEqual(['↵ <3m', null])
+  expect(stored(files)?.sessions['sess-1']?.cache.state).toBe('cold')
+  expect(about(logs, ['headroom: the prompt cache'])).toEqual(['headroom: the prompt cache could not be read: HooksError: headroom: $.session.usage: usage down'])
+  expect(about(logs, SHARED)).toEqual([])
+  await band.unmount()
 })
 
 const warmUntil = (ms: number, extra: Partial<SessionPromptCache> = {}): SessionPromptCache => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m', recacheTokens: 150_000, ...extra })

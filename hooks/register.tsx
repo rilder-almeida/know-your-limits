@@ -717,7 +717,15 @@ const waitOf = async ($: EngineInterface, config: Ladders): Promise<number | nul
 }
 
 const redraw = async ($: EngineInterface, config: Ladders, mine: number): Promise<void> => {
-  await keepMain($, { cache: cacheFrom((await $.session.usage()).promptCache) })
+  const usage = await $.session.usage().catch((error: unknown) => {
+    $.ui.log(`headroom: the prompt cache could not be read: ${String(error)}`, { to: 'debug' })
+
+    return undefined
+  })
+
+  if (usage !== undefined) {
+    await keepMain($, { cache: cacheFrom(usage.promptCache) })
+  }
   await update($, tick, n => n + 1)
 
   if (mine === tracks) {
