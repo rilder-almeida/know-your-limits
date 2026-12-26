@@ -1,7 +1,7 @@
 import type { Color } from 'claude-code'
 
 import type { Held, HistoryEntry, Implementers, Latches, LevelName, Reading, Samples } from '../types'
-import { agentRows, boundOf, deadlineOf, idleOf, newestIdle } from './agents'
+import { agentRows, boundOf, deadlineOf, idleOf, isWarm, newestIdle } from './agents'
 import type { Ladders } from './config'
 import { contextRise, lookbackOf, usageRate } from './burst'
 import { duration, projectionOf } from './forecast'
@@ -134,6 +134,14 @@ const COLORS: Record<LevelName | 'ok', Color> = {
   over: 'error',
 }
 
+const MARKS: Record<LevelName | 'ok', string> = {
+  ok: '',
+  warm: '!',
+  hot: '!!',
+  over: '!!!',
+  full: '!!!',
+}
+
 const subtle = (text: string): Span => ({ text, color: 'subtle' })
 
 /** The text of a row, its colors dropped. */
@@ -143,7 +151,7 @@ const width = (text: string): number => [...text].length
 
 const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
-type Column = { label: string; used: string; pace: string; level: string; color: Color; out: string; isBurst: boolean }
+type Column = { label: string; used: string; pace: string; mark: string; level: string; color: Color; out: string; isBurst: boolean }
 
 const signed = (pace: number): string => `${pace > 0 ? '+' : ''}${pace}%`
 
@@ -152,15 +160,20 @@ const outText = (out: number | null): string => (out === null ? '·' : duration(
 const windows = (readings: Readings): Column[] =>
   readings.windows
     .filter(one => one.isKnown)
-    .map(one => ({
-      label: one.label,
-      used: `${one.limit.percentUsed}%`,
-      pace: one.pace === null ? 'n/a' : signed(one.pace.value),
-      level: one.pace === null ? '·' : `${one.pace.level} ${one.pace.range}`,
-      color: COLORS[one.pace?.level ?? 'ok'],
-      out: outText(one.out),
-      isBurst: one.isBurst,
-    }))
+    .map(one =>
+      one.isReset
+        ? { label: one.label, used: '--', pace: '--', mark: '', level: 'reset', color: COLORS.ok, out: '·', isBurst: one.isBurst }
+        : {
+            label: one.label,
+            used: `${one.limit.percentUsed}%`,
+            pace: one.pace === null ? 'n/a' : signed(one.pace.value),
+            mark: MARKS[one.pace?.level ?? 'ok'],
+            level: one.pace === null ? '·' : `${one.pace.level} ${one.pace.range}`,
+            color: COLORS[one.pace?.level ?? 'ok'],
+            out: outText(one.out),
+            isBurst: one.isBurst,
+          },
+    )
 
 const context = ({ figure, isBurst }: ContextReading) => ({
   percent: figure?.percent,
@@ -176,9 +189,16 @@ const resume = (band: BandInput): Span | null => {
   const newest = band.config.agentsNote ? newestIdle(band.implementers) : undefined
   const bound = newest === undefined ? null : boundOf(deadlineOf(newest), band.now)
 
-  return newest === undefined || bound === null
-    ? null
-    : { text: `   ⟲ ${bound}`, color: newest.context <= newest.began ? COLORS.ok : COLORS.warm }
+  if (newest === undefined || bound === null) {
+    return null
+  }
+
+  const isPast = newest.context > newest.began
+  const warm = Object.values(idleOf(band.implementers)).filter(
+    one => one !== undefined && one.id !== newest.id && isWarm(deadlineOf(one), band.now),
+  ).length
+
+  return { text: `   ⟲ ${bound}${isPast ? '!' : ''}${warm > 0 ? ` +${warm}` : ''}`, color: isPast ? COLORS.warm : COLORS.ok }
 }
 
 const agents = (band: BandInput): Span[][] => {
@@ -187,7 +207,7 @@ const agents = (band: BandInput): Span[][] => {
   return band.config.agentsNote && Object.keys(idle).length > 0 ? [[{ text: ' ' }], ...agentRows(idle, band.now)] : []
 }
 
-/** The always-visible row: context stage dots, pace per window and its run-out time when it runs out before the reset, the time left on the newest idle implementer's warm cache, then the burst symbol while any burst is on. */
+/** The always-visible row: context stage dots, pace per window with its level mark and its run-out time when it runs out before the reset, `--` for a window reset with no reading since, the time left on the newest idle implementer's warm cache with `!` once it grew past the context it began editing at and `+N` for the other warm idle implementers, then the burst symbol while any burst is on. */
 export const compact = (band: BandInput): Span[] => {
   const readings = readingsOf(band)
   const ctx = context(readings.context)
@@ -197,13 +217,13 @@ export const compact = (band: BandInput): Span[] => {
 
   columns.forEach((column, i) => {
     const arrow =
-      column.pace === 'n/a'
-        ? 'n/a'
+      column.pace === 'n/a' || column.pace === '--'
+        ? column.pace
         : column.pace.startsWith('-')
           ? `▼${column.pace.slice(1)}`
           : `▲${column.pace.replace('+', '')}`
 
-    spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${column.label} `), { text: arrow, color: column.color })
+    spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${column.label} `), { text: `${arrow}${column.mark}`, color: column.color })
 
     if (column.out !== '·') {
       spans.push({ text: ` ⧗ ${column.out.replace(' ', '')}` })
