@@ -422,6 +422,7 @@ describe('the main cache segment in the compact row', () => {
         expected: `${CALM_ROW}   ↵ <38m`,
         color: 'inactive',
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: the session waits on the person with a warm cache ; Should: draw ↵ <38m in gray',
@@ -429,6 +430,7 @@ describe('the main cache segment in the compact row', () => {
         expected: `${CALM_ROW}   ↵ <38m`,
         color: 'inactive',
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: the session is busy with a warm cache ; Should: draw no cache segment',
@@ -436,6 +438,7 @@ describe('the main cache segment in the compact row', () => {
         expected: CALM_ROW,
         color: undefined,
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: the cache is not warm ; Should: draw no cache segment',
@@ -443,6 +446,7 @@ describe('the main cache segment in the compact row', () => {
         expected: CALM_ROW,
         color: undefined,
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: the cache says warm with its deadline behind now ; Should: draw no cache segment',
@@ -450,6 +454,7 @@ describe('the main cache segment in the compact row', () => {
         expected: CALM_ROW,
         color: undefined,
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: the session has no prompt cache yet ; Should: draw no cache segment',
@@ -457,6 +462,7 @@ describe('the main cache segment in the compact row', () => {
         expected: CALM_ROW,
         color: undefined,
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: agents_note is off ; Should: still draw ↵ <38m',
@@ -464,6 +470,7 @@ describe('the main cache segment in the compact row', () => {
         expected: `${CALM_ROW}   ↵ <38m`,
         color: 'inactive',
         resume: undefined,
+        burst: undefined,
       },
       {
         name: '[Success] When: every segment is on ; Should: draw the windows, ↵, ⟲ and the burst symbol in that order, each in its color',
@@ -480,13 +487,15 @@ describe('the main cache segment in the compact row', () => {
         expected: `●●○○  │  5h ▲269%!!! ⧗ 37m   7d ▲70%!! ⧗ 2d19h   ↵ <38m   ⟲ <4m! +2   ${FIRE}`,
         color: 'inactive',
         resume: 'warning',
+        burst: 'error',
       },
-    ] satisfies { name: string; band: BandInput; expected: string; color: Color | undefined; resume: Color | undefined }[]) {
+    ] satisfies { name: string; band: BandInput; expected: string; color: Color | undefined; resume: Color | undefined; burst: Color | undefined }[]) {
       const spans = compact(row.band)
 
       expect(plain(spans), row.name).toBe(row.expected)
       expect(spans.find(span => span.text.includes('↵'))?.color, row.name).toBe(row.color)
       expect(spans.find(span => span.text.includes('⟲'))?.color, row.name).toBe(row.resume)
+      expect(spans.find(span => span.text.includes(FIRE))?.color, row.name).toBe(row.burst)
     }
   })
 })

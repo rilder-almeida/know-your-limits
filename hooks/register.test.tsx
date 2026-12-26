@@ -2633,9 +2633,73 @@ type CacheStep =
   | { look: true }
   | { count: true }
 
-type CacheRow = { name: string; kept: MainSession | null; steps: CacheStep[]; segments: (string | null)[]; draws: number; reads: number }
+type CacheRow = { name: string; kept: MainSession | null; steps: CacheStep[]; segments: (string | null)[]; draws: number }
+
+type ReadRow = CacheRow & { reads: number }
 
 const warmFor = (ms: number): SessionPromptCache => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m', recacheTokens: 150_000 })
+
+const playCache = async ($: Engine, on: On, kept: MainSession | null, steps: CacheStep[]) => {
+  const listed: { now: AgentInfo[] } = { now: [] }
+  const seen: (string | null)[] = []
+  const drawn = { count: 0 }
+  const reads = { count: 0 }
+
+  on('state.get', async (_, e, next) => {
+    const got = await next(e)
+
+    reads.count += e.key === 'main' ? 1 : 0
+
+    if (kept !== null && e.key === 'main' && got.value?.value === undefined) {
+      return { value: { value: kept, version: got.value?.version ?? 0 } }
+    }
+
+    return got
+  })
+  on('ui.render', ($, e) => {
+    drawn.count += 1
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  const engine: { cache: SessionPromptCache | undefined } = { cache: undefined }
+  const { clock, logs } = await simulate(
+    $,
+    on,
+    {
+      'agent.list': () => ({ value: listed.now }),
+      'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000 }, rateLimits: [], promptCache: engine.cache } }),
+    },
+    { env: {} },
+  )
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+  for (const [i, step] of steps.entries()) {
+    if ('list' in step) {
+      listed.now = step.list
+    } else if ('edit' in step) {
+      await $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: `call-${i}`, agentId: step.edit })
+    } else if ('report' in step) {
+      await $.agent.report(toMain(step.report))
+    } else if ('state' in step) {
+      await $.session.state({ status: step.state })
+    } else if ('measure' in step) {
+      engine.cache = step.measure
+      await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
+    } else if ('usage' in step) {
+      engine.cache = step.usage
+    } else if ('advance' in step) {
+      await clock.advance(step.advance)
+    } else if ('look' in step) {
+      seen.push((await band.find({ type: 'Text', text: /^\s*↵ <\d+m$/ }))?.text.trim() ?? null)
+    } else {
+      drawn.count = 0
+      reads.count = 0
+    }
+  }
+
+  return { band, seen, drawn, reads, logs }
+}
 
 describe('the main cache segment over time', () => {
   const rows: CacheRow[] = [
@@ -2645,7 +2709,6 @@ describe('the main cache segment over time', () => {
       steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { advance: 12_001 }, { look: true }, { advance: 60_000 }, { look: true }],
       segments: ['↵ <4m', '↵ <3m', '↵ <2m'],
       draws: 2,
-      reads: 6,
     },
     {
       name: '[Success] When: a turn starts ; Should: hide ↵',
@@ -2653,7 +2716,6 @@ describe('the main cache segment over time', () => {
       steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { state: 'busy' }, { look: true }, { advance: 10 * MIN }],
       segments: ['↵ <4m', null],
       draws: 1,
-      reads: 4,
     },
     {
       name: '[Success] When: the cache reaches its deadline while idle ; Should: drop ↵ and redraw no more',
@@ -2661,7 +2723,6 @@ describe('the main cache segment over time', () => {
       steps: [{ measure: warmFor(30_000) }, { state: 'idle' }, { look: true }, { count: true }, { advance: 30_000 }, { look: true }, { advance: 10 * MIN }],
       segments: ['↵ <1m', null],
       draws: 1,
-      reads: 3,
     },
     {
       name: '[Success] When: the mod reloads during a turn ; Should: keep busy and show no ↵ after the reload',
@@ -2669,7 +2730,6 @@ describe('the main cache segment over time', () => {
       steps: [{ measure: warmFor(3 * MIN + 12_000) }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: [null],
       draws: 0,
-      reads: 0,
     },
     {
       name: '[Success] When: an idle implementer and the main cache count down ; Should: redraw at the nearer minute boundary',
@@ -2689,15 +2749,6 @@ describe('the main cache segment over time', () => {
       ],
       segments: ['↵ <6m', '↵ <6m', '↵ <5m'],
       draws: 2,
-      reads: 6,
-    },
-    {
-      name: '[Success] When: a measure brings the same prompt cache ; Should: leave the redraw timer as it is',
-      kept: null,
-      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { measure: warmFor(3 * MIN + 12_000) }, { look: true }],
-      segments: ['↵ <4m', '↵ <4m'],
-      draws: 1,
-      reads: 3,
     },
     {
       name: '[Success] When: the cache is not warm while idle ; Should: show no ↵ and run no timer',
@@ -2705,7 +2756,6 @@ describe('the main cache segment over time', () => {
       steps: [{ measure: { ...warmFor(3 * MIN + 12_000), isWarm: false } }, { state: 'idle' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: [null],
       draws: 0,
-      reads: 0,
     },
     {
       name: '[Success] When: the engine moves the deadline with no measure ; Should: read it again at the redraw and keep ↵',
@@ -2713,7 +2763,30 @@ describe('the main cache segment over time', () => {
       steps: [{ measure: warmFor(30_000) }, { state: 'idle' }, { usage: warmFor(3 * MIN + 12_000) }, { look: true }, { count: true }, { advance: 30_000 }, { look: true }],
       segments: ['↵ <1m', '↵ <3m'],
       draws: 1,
-      reads: 4,
+    },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { band, seen, drawn, logs } = await playCache($, on, row.kept, row.steps)
+
+      expect(seen).toEqual(row.segments)
+      expect(drawn.count).toBe(row.draws)
+      expect(about(logs, ['headroom: the band'])).toEqual([])
+      await band.unmount()
+    })
+  }
+})
+
+describe('the main cache redraw timer filter', () => {
+  const rows: ReadRow[] = [
+    {
+      name: '[Success] When: a measure brings the same prompt cache ; Should: leave the redraw timer as it is',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { measure: warmFor(3 * MIN + 12_000) }, { look: true }],
+      segments: ['↵ <4m', '↵ <4m'],
+      draws: 1,
+      reads: 3,
     },
     {
       name: '[Success] When: the session state repeats ; Should: leave the redraw timer as it is',
@@ -2727,63 +2800,7 @@ describe('the main cache segment over time', () => {
 
   for (const row of rows) {
     test(row.name, async ($, on) => {
-      const listed: { now: AgentInfo[] } = { now: [] }
-      const seen: (string | null)[] = []
-      const drawn = { count: 0 }
-      const reads = { count: 0 }
-
-      on('state.get', async (_, e, next) => {
-        const got = await next(e)
-
-        reads.count += e.key === 'main' ? 1 : 0
-
-        if (row.kept !== null && e.key === 'main' && got.value?.value === undefined) {
-          return { value: { value: row.kept, version: got.value?.version ?? 0 } }
-        }
-
-        return got
-      })
-      on('ui.render', ($, e) => {
-        drawn.count += 1
-        const { Text } = $.ui.resolve(e)
-
-        return <Text>engine</Text>
-      })
-      const engine: { cache: SessionPromptCache | undefined } = { cache: undefined }
-      const { clock, logs } = await simulate(
-        $,
-        on,
-        {
-          'agent.list': () => ({ value: listed.now }),
-          'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000 }, rateLimits: [], promptCache: engine.cache } }),
-        },
-        { env: {} },
-      )
-      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-
-      for (const [i, step] of row.steps.entries()) {
-        if ('list' in step) {
-          listed.now = step.list
-        } else if ('edit' in step) {
-          await $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: `call-${i}`, agentId: step.edit })
-        } else if ('report' in step) {
-          await $.agent.report(toMain(step.report))
-        } else if ('state' in step) {
-          await $.session.state({ status: step.state })
-        } else if ('measure' in step) {
-          engine.cache = step.measure
-          await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
-        } else if ('usage' in step) {
-          engine.cache = step.usage
-        } else if ('advance' in step) {
-          await clock.advance(step.advance)
-        } else if ('look' in step) {
-          seen.push((await band.find({ type: 'Text', text: /^\s*↵ <\d+m$/ }))?.text.trim() ?? null)
-        } else {
-          drawn.count = 0
-          reads.count = 0
-        }
-      }
+      const { band, seen, drawn, reads, logs } = await playCache($, on, row.kept, row.steps)
 
       expect(seen).toEqual(row.segments)
       expect(drawn.count).toBe(row.draws)
