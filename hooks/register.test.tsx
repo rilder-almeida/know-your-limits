@@ -1,10 +1,10 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, AgentReportInput, AgentReportResult, Args, Hook, On, PluginOptions, RenderSurface, SessionRateLimit, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
+import type { AgentInfo, AgentReportInput, AgentReportResult, Args, Hook, On, PluginOptions, RenderSurface, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 import { parseShared, pathsOf } from './state'
 import type { SessionEntry, Shared } from './state'
-import type { Armed } from '../types'
+import type { Armed, MainSession } from '../types'
 
 const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 10, 23, 12)
@@ -91,7 +91,7 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   const files = world.files ?? {}
   const env = world.env ?? { HOME: HOME_DIR }
   const store: Record<string, unknown> = { ...world.stored }
-  const last: Pick<SessionUsage, 'context' | 'rateLimits'> = { context: { window: 1_000_000 }, rateLimits: [] }
+  const last: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'> = { context: { window: 1_000_000 }, rateLimits: [] }
   const root = pathsOf({ configDir: env.CLAUDE_CONFIG_DIR, home: env.HOME, userProfile: env.USERPROFILE })?.root
   const disk = diskOf(files)
 
@@ -115,11 +115,12 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
       ((_, e) => {
         last.context = e.context
         last.rateLimits = e.rateLimits
+        last.promptCache = e.promptCache
 
         return { changed: e.changed }
       }),
   )
-  on('session.usage', over['session.usage'] ?? (() => ({ value: { startedAt: NOW, context: last.context, rateLimits: last.rateLimits } })))
+  on('session.usage', over['session.usage'] ?? (() => ({ value: { startedAt: NOW, context: last.context, rateLimits: last.rateLimits, promptCache: last.promptCache } })))
   on('session.id', over['session.id'] ?? (() => ({ value: 'sess-1' })))
   on('session.cwd', over['session.cwd'] ?? (() => ({ value: '/work' })))
   on('session.surfaces', over['session.surfaces'] ?? (() => ({ value: ['terminal'] })))
@@ -2616,6 +2617,149 @@ describe('the resume segment over time', () => {
       expect(about(logs, subjects)).toEqual(row.fail?.logs ?? [])
       expect(written.count).toBe(row.writes)
       expect(drawn.count).toBe(row.draws)
+      await band.unmount()
+    })
+  }
+})
+
+type CacheStep =
+  | { list: AgentInfo[] }
+  | { edit: string }
+  | { report: string }
+  | { state: SessionState['status'] }
+  | { measure: SessionPromptCache }
+  | { advance: number }
+  | { look: true }
+  | { count: true }
+
+type CacheRow = { name: string; kept: MainSession | null; steps: CacheStep[]; segments: (string | null)[]; draws: number; reads: number }
+
+const warmFor = (ms: number): SessionPromptCache => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m', recacheTokens: 150_000 })
+
+describe('the main cache segment over time', () => {
+  const rows: CacheRow[] = [
+    {
+      name: '[Success] When: the session goes idle with a warm cache ; Should: show ↵ and redraw it once a minute',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { advance: 12_001 }, { look: true }, { advance: 60_000 }, { look: true }],
+      segments: ['↵ <4m', '↵ <3m', '↵ <2m'],
+      draws: 2,
+      reads: 6,
+    },
+    {
+      name: '[Success] When: a turn starts ; Should: hide ↵',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { state: 'busy' }, { look: true }, { advance: 10 * MIN }],
+      segments: ['↵ <4m', null],
+      draws: 1,
+      reads: 4,
+    },
+    {
+      name: '[Success] When: the cache reaches its deadline while idle ; Should: drop ↵ and redraw no more',
+      kept: null,
+      steps: [{ measure: warmFor(30_000) }, { state: 'idle' }, { look: true }, { count: true }, { advance: 30_000 }, { look: true }, { advance: 10 * MIN }],
+      segments: ['↵ <1m', null],
+      draws: 1,
+      reads: 3,
+    },
+    {
+      name: '[Success] When: the mod reloads during a turn ; Should: keep busy and show no ↵ after the reload',
+      kept: { status: 'busy', cache: null },
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { look: true }, { count: true }, { advance: 10 * MIN }],
+      segments: [null],
+      draws: 0,
+      reads: 0,
+    },
+    {
+      name: '[Success] When: an idle implementer and the main cache count down ; Should: redraw at the nearer minute boundary',
+      kept: null,
+      steps: [
+        { list: [agent(A, 'impl-a', LEFT_3M12)] },
+        { edit: A },
+        { report: A },
+        { measure: warmFor(5 * MIN + 40_000) },
+        { state: 'idle' },
+        { look: true },
+        { count: true },
+        { advance: 12_001 },
+        { look: true },
+        { advance: 28_000 },
+        { look: true },
+      ],
+      segments: ['↵ <6m', '↵ <6m', '↵ <5m'],
+      draws: 2,
+      reads: 6,
+    },
+    {
+      name: '[Success] When: a measure brings the same prompt cache ; Should: leave the redraw timer as it is',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { measure: warmFor(3 * MIN + 12_000) }, { look: true }],
+      segments: ['↵ <4m', '↵ <4m'],
+      draws: 1,
+      reads: 3,
+    },
+    {
+      name: '[Success] When: the session state repeats ; Should: leave the redraw timer as it is',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { state: 'idle' }, { look: true }],
+      segments: ['↵ <4m', '↵ <4m'],
+      draws: 0,
+      reads: 1,
+    },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const listed: { now: AgentInfo[] } = { now: [] }
+      const seen: (string | null)[] = []
+      const drawn = { count: 0 }
+      const reads = { count: 0 }
+
+      on('state.get', async (_, e, next) => {
+        const got = await next(e)
+
+        reads.count += e.key === 'main' ? 1 : 0
+
+        if (row.kept !== null && e.key === 'main' && got.value?.value === undefined) {
+          return { value: { value: row.kept, version: got.value?.version ?? 0 } }
+        }
+
+        return got
+      })
+      on('ui.render', ($, e) => {
+        drawn.count += 1
+        const { Text } = $.ui.resolve(e)
+
+        return <Text>engine</Text>
+      })
+      const { clock, logs } = await simulate($, on, { 'agent.list': () => ({ value: listed.now }) }, { env: {} })
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+      for (const [i, step] of row.steps.entries()) {
+        if ('list' in step) {
+          listed.now = step.list
+        } else if ('edit' in step) {
+          await $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: `call-${i}`, agentId: step.edit })
+        } else if ('report' in step) {
+          await $.agent.report(toMain(step.report))
+        } else if ('state' in step) {
+          await $.session.state({ status: step.state })
+        } else if ('measure' in step) {
+          await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
+        } else if ('advance' in step) {
+          await clock.advance(step.advance)
+        } else if ('look' in step) {
+          seen.push((await band.find({ type: 'Text', text: /^\s*↵ <\d+m$/ }))?.text.trim() ?? null)
+        } else {
+          drawn.count = 0
+          reads.count = 0
+        }
+      }
+
+      expect(seen).toEqual(row.segments)
+      expect(drawn.count).toBe(row.draws)
+      expect(reads.count).toBe(row.reads)
+      expect(about(logs, ['headroom: the band'])).toEqual([])
       await band.unmount()
     })
   }

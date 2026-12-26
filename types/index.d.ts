@@ -70,6 +70,12 @@ export type Armed = { resetsAt: string; used: number }
 /** Each implementer, by agent id. */
 export type Implementers = Partial<Record<string, Implementer>>
 
+/** The main session's state and its prompt cache as the engine last reported it: whether it is warm, when it goes cold in milliseconds, its lifetime and the tokens the next request writes again once it is cold; null before the first response. */
+export type MainSession = {
+  status: 'busy' | 'waiting' | 'idle'
+  cache: { isWarm: boolean; expiresAt: number | null; ttl: '5m' | '1h'; recacheTokens: number | null } | null
+}
+
 declare module 'claude-code' {
   interface PluginState {
     headroom: {
@@ -87,6 +93,7 @@ declare module 'claude-code' {
       calls: number
       implementers: Implementers
       tick: number
+      main: MainSession
     }
   }
 }

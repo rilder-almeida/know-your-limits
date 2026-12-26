@@ -1,6 +1,6 @@
 import type { Color } from 'claude-code'
 
-import type { Held, HistoryEntry, Implementers, Latches, LevelName, Reading, Samples } from '../types'
+import type { Held, HistoryEntry, Implementers, Latches, LevelName, MainSession, Reading, Samples } from '../types'
 import { agentRows, boundOf, deadlineOf, idleOf, isWarm, newestIdle } from './agents'
 import type { Ladders } from './config'
 import { contextRise, lookbackOf, usageRate } from './burst'
@@ -10,7 +10,7 @@ import { summary } from './summary'
 import { contextHit, isKind, paceOf, rangeOf, stageOf, timingOf, windowHit, windowOf } from './levels'
 import type { Kind, Limit } from './levels'
 
-/** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
+/** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the main session's state and prompt cache, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
 export type BandInput = {
   reading: Reading | null
   history: Partial<Record<Kind, readonly HistoryEntry[]>>
@@ -19,6 +19,7 @@ export type BandInput = {
   latches: Latches
   held: Held
   implementers: Implementers
+  main: MainSession
   config: Ladders
   now: number
   offset: (ms: number) => number
@@ -208,13 +209,19 @@ const resume = (band: BandInput): Span | null => {
   return { text: `   ⟲ ${bound}${isPast ? '!' : ''}${warm > 0 ? ` +${warm}` : ''}`, color: isPast ? COLORS.warm : COLORS.ok }
 }
 
+const awaited = ({ main, now }: BandInput): Span | null => {
+  const bound = main.status === 'busy' || main.cache?.isWarm !== true ? null : boundOf(main.cache.expiresAt, now)
+
+  return bound === null ? null : { text: `   ↵ ${bound}`, color: COLORS.ok }
+}
+
 const agents = (band: BandInput): Span[][] => {
   const idle = idleOf(band.implementers)
 
   return band.config.agentsNote && Object.keys(idle).length > 0 ? [[{ text: ' ' }], ...agentRows(idle, band.now)] : []
 }
 
-/** The always-visible row: context stage dots, pace per window with its level mark and its run-out time when it runs out before the reset, `--` for a window reset with no reading since, the time left on the newest idle implementer's warm cache with `!` once it grew past the context it began editing at and `+N` for the other warm idle implementers, then the burst symbol while any burst is on. */
+/** The always-visible row: context stage dots, pace per window with its level mark and its run-out time when it runs out before the reset, `--` for a window reset with no reading since, the time left on the main session's warm prompt cache while the session awaits the person, the time left on the newest idle implementer's warm cache with `!` once it grew past the context it began editing at and `+N` for the other warm idle implementers, then the burst symbol while any burst is on. */
 export const compact = (band: BandInput): Span[] => {
   const readings = readingsOf(band)
   const ctx = context(readings.context)
@@ -230,11 +237,7 @@ export const compact = (band: BandInput): Span[] => {
     }
   })
 
-  const segment = resume(band)
-
-  if (segment !== null) {
-    spans.push(segment)
-  }
+  spans.push(...[awaited(band), resume(band)].filter(span => span !== null))
 
   if (ctx.isBurst || known.some(one => one.isBurst)) {
     spans.push({ text: `   ${band.config.symbol}`, color: 'error' })

@@ -5,7 +5,7 @@ import { compact, full, plain, readingsOf } from './band'
 import type { BandInput } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
-import type { Implementer, Reading } from '../types'
+import type { Implementer, MainSession, Reading } from '../types'
 
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -23,6 +23,7 @@ const input = (context: number | undefined, rateLimits: Reading['rateLimits']): 
   latches: {},
   held: {},
   implementers: {},
+  main: { status: 'idle', cache: null },
   config: ladders({}),
   now: NOW,
   offset: ZERO,
@@ -406,6 +407,86 @@ describe('the resume segment in the compact row', () => {
 
       expect(plain(spans), row.name).toBe(row.expected)
       expect(spans.find(span => span.text.includes('⟲'))?.color, row.name).toBe(row.color)
+    }
+  })
+})
+
+const WARM_CACHE: MainSession['cache'] = { isWarm: true, expiresAt: NOW + 37.5 * MIN, ttl: '1h', recacheTokens: 150_000 }
+
+describe('the main cache segment in the compact row', () => {
+  test('[Success] When: the main session has a prompt cache ; Should: draw the cache segment while the person is awaited', () => {
+    for (const row of [
+      {
+        name: '[Success] When: the session is idle with a warm cache ; Should: draw ↵ <38m in gray',
+        band: { ...CALM, main: { status: 'idle', cache: WARM_CACHE } },
+        expected: `${CALM_ROW}   ↵ <38m`,
+        color: 'inactive',
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: the session waits on the person with a warm cache ; Should: draw ↵ <38m in gray',
+        band: { ...CALM, main: { status: 'waiting', cache: WARM_CACHE } },
+        expected: `${CALM_ROW}   ↵ <38m`,
+        color: 'inactive',
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: the session is busy with a warm cache ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'busy', cache: WARM_CACHE } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: the cache is not warm ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'idle', cache: { ...WARM_CACHE, isWarm: false } } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: the cache says warm with its deadline behind now ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'idle', cache: { ...WARM_CACHE, expiresAt: NOW - 1 } } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: the session has no prompt cache yet ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'idle', cache: null } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: agents_note is off ; Should: still draw ↵ <38m',
+        band: { ...CALM, config: ladders({ agents_note: false }), main: { status: 'idle', cache: WARM_CACHE } },
+        expected: `${CALM_ROW}   ↵ <38m`,
+        color: 'inactive',
+        resume: undefined,
+      },
+      {
+        name: '[Success] When: every segment is on ; Should: draw the windows, ↵, ⟲ and the burst symbol in that order, each in its color',
+        band: {
+          ...BURST,
+          latches: { five_hour: { isOn: true, belowSince: null, litAt: NOW - 5 * MIN, told: null } },
+          main: { status: 'idle', cache: WARM_CACHE },
+          implementers: {
+            a: implementer('a', 'fix-r3', 192_000, { context: 170_000 }),
+            b: implementer('b', 'impl-p2', 2 * MIN, { reportedAt: NOW - 2 * MIN }),
+            c: implementer('c', 'impl-p3', 2 * MIN, { reportedAt: NOW - 3 * MIN }),
+          },
+        },
+        expected: `●●○○  │  5h ▲269%!!! ⧗ 37m   7d ▲70%!! ⧗ 2d19h   ↵ <38m   ⟲ <4m! +2   ${FIRE}`,
+        color: 'inactive',
+        resume: 'warning',
+      },
+    ] satisfies { name: string; band: BandInput; expected: string; color: Color | undefined; resume: Color | undefined }[]) {
+      const spans = compact(row.band)
+
+      expect(plain(spans), row.name).toBe(row.expected)
+      expect(spans.find(span => span.text.includes('↵'))?.color, row.name).toBe(row.color)
+      expect(spans.find(span => span.text.includes('⟲'))?.color, row.name).toBe(row.resume)
     }
   })
 })
