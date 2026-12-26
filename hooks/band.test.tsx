@@ -108,6 +108,18 @@ describe('compact', () => {
         colors: ['warning', 'inactive'],
       },
       {
+        name: '[Success] When: a window paces exactly at its limit ; Should: draw an upward arrow and no mark in the ok color',
+        band: input(52, [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(2.5 * HOUR) }]),
+        expected: '●●○○  │  5h ▲0%',
+        colors: ['warning', 'inactive'],
+      },
+      {
+        name: '[Success] When: a window at 100% used reset with no reading since ; Should: draw -- with no run-out time in the ok color',
+        band: input(52, [{ kind: 'five_hour', percentUsed: 100, resetsAt: at(-MIN) }]),
+        expected: '●●○○  │  5h --',
+        colors: ['warning', 'inactive'],
+      },
+      {
         name: "[Success] When: one window is reset and the other has a pace ; Should: draw -- beside the other's pace and mark",
         band: input(52, [{ kind: 'five_hour', percentUsed: 61, resetsAt: at(-MIN) }, { kind: 'seven_day', percentUsed: 44, resetsAt: at(114.82 * HOUR) }]),
         expected: '●●○○  │  5h --   7d ▲70%!! ⧗ 2d19h',
