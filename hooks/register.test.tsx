@@ -2628,6 +2628,7 @@ type CacheStep =
   | { report: string }
   | { state: SessionState['status'] }
   | { measure: SessionPromptCache }
+  | { usage: SessionPromptCache }
   | { advance: number }
   | { look: true }
   | { count: true }
@@ -2699,6 +2700,22 @@ describe('the main cache segment over time', () => {
       reads: 3,
     },
     {
+      name: '[Success] When: the cache is not warm while idle ; Should: show no ↵ and run no timer',
+      kept: null,
+      steps: [{ measure: { ...warmFor(3 * MIN + 12_000), isWarm: false } }, { state: 'idle' }, { look: true }, { count: true }, { advance: 10 * MIN }],
+      segments: [null],
+      draws: 0,
+      reads: 0,
+    },
+    {
+      name: '[Success] When: the engine moves the deadline with no measure ; Should: read it again at the redraw and keep ↵',
+      kept: null,
+      steps: [{ measure: warmFor(30_000) }, { state: 'idle' }, { usage: warmFor(3 * MIN + 12_000) }, { look: true }, { count: true }, { advance: 30_000 }, { look: true }],
+      segments: ['↵ <1m', '↵ <3m'],
+      draws: 1,
+      reads: 4,
+    },
+    {
       name: '[Success] When: the session state repeats ; Should: leave the redraw timer as it is',
       kept: null,
       steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { state: 'idle' }, { look: true }],
@@ -2732,7 +2749,16 @@ describe('the main cache segment over time', () => {
 
         return <Text>engine</Text>
       })
-      const { clock, logs } = await simulate($, on, { 'agent.list': () => ({ value: listed.now }) }, { env: {} })
+      const engine: { cache: SessionPromptCache | undefined } = { cache: undefined }
+      const { clock, logs } = await simulate(
+        $,
+        on,
+        {
+          'agent.list': () => ({ value: listed.now }),
+          'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000 }, rateLimits: [], promptCache: engine.cache } }),
+        },
+        { env: {} },
+      )
       const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
       for (const [i, step] of row.steps.entries()) {
@@ -2745,7 +2771,10 @@ describe('the main cache segment over time', () => {
         } else if ('state' in step) {
           await $.session.state({ status: step.state })
         } else if ('measure' in step) {
+          engine.cache = step.measure
           await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
+        } else if ('usage' in step) {
+          engine.cache = step.usage
         } else if ('advance' in step) {
           await clock.advance(step.advance)
         } else if ('look' in step) {
@@ -2761,6 +2790,29 @@ describe('the main cache segment over time', () => {
       expect(reads.count).toBe(row.reads)
       expect(about(logs, ['headroom: the band'])).toEqual([])
       await band.unmount()
+    })
+  }
+})
+
+describe('[Fail] When: the main session write is refused ; Should: log it and answer the hook', () => {
+  for (const row of [
+    {
+      name: '[Fail] When: a state change cannot be kept ; Should: log it and answer the state hook',
+      raise: ($: Engine) => $.session.state({ status: 'busy' }),
+      answer: { status: 'busy' },
+    },
+    {
+      name: '[Fail] When: a measured prompt cache cannot be kept ; Should: log it and answer the measure hook',
+      raise: ($: Engine) => $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: warmFor(MIN), changed: ['promptCache'] }),
+      answer: { changed: ['promptCache'] },
+    },
+  ] satisfies { name: string; raise: ($: Engine) => Promise<unknown>; answer: unknown }[]) {
+    test(row.name, async ($, on) => {
+      on('state.set', (_, e, next) => (e.key === 'main' ? { deny: 'main down' } : next(e)))
+      const { logs } = await simulate($, on, {}, { env: {} })
+
+      expect(await row.raise($)).toEqual(row.answer)
+      expect(about(logs, ['headroom: the main session'])).toEqual(['headroom: the main session could not be kept: HooksError: headroom: $.state.set: main down'])
     })
   }
 })
@@ -3148,6 +3200,20 @@ describe('[Success] When: the session has a prompt cache ; Should: write its cac
       steps: [{ measure: CACHE_1H }, { advance: MINUTE }],
       state: 'busy',
       cache: { state: 'active', expiresAt: null, lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the engine says the cache is not warm before its deadline ; Should: write cold',
+      kept: null,
+      steps: [{ measure: { ...CACHE_1H, isWarm: false } }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the reading has a cache with no deadline ; Should: write cold with no deadline',
+      kept: null,
+      steps: [{ measure: { isWarm: false, ttl: '5m', recacheTokens: 150_000 } }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: null, lifetime: '5m', rewrites: 150000 },
     },
     {
       name: '[Success] When: the reading has a warm cache with no rewrite size ; Should: write the rewrite as null',
