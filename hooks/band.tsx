@@ -151,7 +151,7 @@ const width = (text: string): number => [...text].length
 
 const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
-type Column = { label: string; used: string; pace: string; mark: string; level: string; color: Color; out: string; isBurst: boolean }
+type Column = { label: string; used: string; pace: string; level: string; color: Color; out: string; isBurst: boolean }
 
 const signed = (pace: number): string => `${pace > 0 ? '+' : ''}${pace}%`
 
@@ -162,12 +162,11 @@ const windows = (readings: Readings): Column[] =>
     .filter(one => one.isKnown)
     .map(one =>
       one.isReset
-        ? { label: one.label, used: '--', pace: '--', mark: '', level: 'reset', color: COLORS.ok, out: '·', isBurst: one.isBurst }
+        ? { label: one.label, used: '--', pace: '--', level: 'reset', color: COLORS.ok, out: '·', isBurst: one.isBurst }
         : {
             label: one.label,
             used: `${one.limit.percentUsed}%`,
             pace: one.pace === null ? 'n/a' : signed(one.pace.value),
-            mark: MARKS[one.pace?.level ?? 'ok'],
             level: one.pace === null ? '·' : `${one.pace.level} ${one.pace.range}`,
             color: COLORS[one.pace?.level ?? 'ok'],
             out: outText(one.out),
@@ -184,6 +183,16 @@ const context = ({ figure, isBurst }: ContextReading) => ({
 })
 
 const marked = (text: string, isBurst: boolean, symbol: string): string => (isBurst ? `${text} ${symbol}` : text)
+
+const arrowOf = (pace: Pace): string => `${pace.value < 0 ? '▼' : '▲'}${Math.abs(pace.value)}%${MARKS[pace.level]}`
+
+const paceSpan = (one: WindowReading): Span => {
+  if (one.isReset) {
+    return { text: '--', color: COLORS.ok }
+  }
+
+  return one.pace === null ? { text: 'n/a', color: COLORS.ok } : { text: arrowOf(one.pace), color: COLORS[one.pace.level] }
+}
 
 const resume = (band: BandInput): Span | null => {
   const newest = band.config.agentsNote ? newestIdle(band.implementers) : undefined
@@ -212,21 +221,14 @@ export const compact = (band: BandInput): Span[] => {
   const readings = readingsOf(band)
   const ctx = context(readings.context)
   const dots = [0, 1, 2, 3].map(i => (i <= ctx.stage ? '●' : '○')).join('')
-  const columns = windows(readings)
+  const known = readings.windows.filter(one => one.isKnown)
   const spans: Span[] = [{ text: dots, color: ctx.stage < 0 ? 'subtle' : ctx.color }]
 
-  columns.forEach((column, i) => {
-    const arrow =
-      column.pace === 'n/a' || column.pace === '--'
-        ? column.pace
-        : column.pace.startsWith('-')
-          ? `▼${column.pace.slice(1)}`
-          : `▲${column.pace.replace('+', '')}`
+  known.forEach((one, i) => {
+    spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${one.label} `), paceSpan(one))
 
-    spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${column.label} `), { text: `${arrow}${column.mark}`, color: column.color })
-
-    if (column.out !== '·') {
-      spans.push({ text: ` ⧗ ${column.out.replace(' ', '')}` })
+    if (!one.isReset && one.out !== null) {
+      spans.push({ text: ` ⧗ ${duration(one.out).replace(' ', '')}` })
     }
   })
 
@@ -236,7 +238,7 @@ export const compact = (band: BandInput): Span[] => {
     spans.push(segment)
   }
 
-  if (ctx.isBurst || columns.some(column => column.isBurst)) {
+  if (ctx.isBurst || known.some(one => one.isBurst)) {
     spans.push({ text: `   ${band.config.symbol}`, color: 'error' })
   }
 
