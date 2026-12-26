@@ -24,7 +24,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the context warm level: none, alert (toast, band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What headroom does at the context warm level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "context_hot_at": {
       "type": "number",
@@ -42,7 +42,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the context hot level: none, alert (toast, band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What headroom does at the context hot level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "context_full_at": {
       "type": "number",
@@ -60,7 +60,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the context full level: none, alert (toast, band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What headroom does at the context full level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "context_margin": {
       "type": "number",
@@ -84,7 +84,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the pace warm level: none, alert (toast, band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What headroom does at the pace warm level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "pace_hot_at": {
       "type": "number",
@@ -102,7 +102,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the pace hot level: none, alert (toast, band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What headroom does at the pace hot level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "pace_over_at": {
       "type": "number",
@@ -120,7 +120,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the pace over level: none, alert (toast, band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What headroom does at the pace over level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "pace_5h_margin": {
       "type": "number",
@@ -222,7 +222,7 @@
       "type": "boolean",
       "title": "Subagent resume note",
       "default": true,
-      "description": "Append a note to each subagent report on whether resuming an idle implementer costs less than a fresh agent."
+      "description": "Add a note to each subagent report on whether resuming an idle implementer costs less than a fresh agent, and show idle implementers on the band."
     }
   }
 }

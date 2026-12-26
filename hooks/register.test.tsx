@@ -548,7 +548,7 @@ test('the details button toggles the full view', async ($, on) => {
 
   await measure(10)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await band.find({ key: 'details' }))?.props.label).toBe('[-]')
+  expect((await band.find({ key: 'details' }))?.props.label).toBe('[+]')
 
   await band.press({ key: 'details' })
 
@@ -561,6 +561,7 @@ test('the details button toggles the full view', async ($, on) => {
 
   expect(await band.find({ type: 'Text', text: 'level  ok <45%' })).toBeUndefined()
   expect(await band.find({ type: 'Text', text: 'headroom' })).toBeUndefined()
+  expect((await band.find({ key: 'details' }))?.props.label).toBe('[+]')
   await band.unmount()
 })
 

@@ -1031,7 +1031,7 @@ export const register: Register = (on, options) => {
             <Box key="band-head" flexDirection="row">
               {row(spans, i)}
               <Box flexGrow={1} />
-              <Button key="details" plain label="[-]" onPress={toggle} />
+              <Button key="details" plain label={isFull ? '[-]' : '[+]'} onPress={toggle} />
             </Box>
           ) : (
             row(spans, i)
