@@ -2102,7 +2102,7 @@ type TickStep =
   | { refuse: { event: 'state.get' | 'state.set'; key: string } }
   | { allow: true }
 
-type TickRow = { name: string; options: PluginOptions; steps: TickStep[]; segments: (string | null)[]; draws: number; fail: { logs: string[] } | undefined }
+type TickRow = { name: string; options: PluginOptions; steps: TickStep[]; segments: (string | null)[]; draws: number; writes: number; fail: { logs: string[] } | undefined }
 
 const LEFT_3M12 = { lastRequest: { at: NOW - 108_000, model: 'claude-opus-5-5', cacheTtl: '5m' as const } }
 
@@ -2127,6 +2127,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <4m', '⟲ <4m', '⟲ <3m', '⟲ <2m'],
       draws: 2,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2144,6 +2145,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <1m', null],
       draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2152,6 +2154,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { call: A }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2160,6 +2163,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: A }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2168,6 +2172,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: 'impl-a' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2176,6 +2181,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: A, answer: { deny: 'refused' } }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2184,6 +2190,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: A, answer: { result: {}, isError: true } }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2192,6 +2199,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: 'impl-a [r1]' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2200,6 +2208,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: `${A} [r1]` }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2208,6 +2217,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'fix [p2] impl', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: 'fix [p2] impl' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2216,6 +2226,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: 'reviewer-b' }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2224,6 +2235,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 1_000 }, { count: true }, { send: A, from: B }, { look: true }],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2232,6 +2244,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: 42 }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2249,6 +2262,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 1,
       fail: { logs: ['headroom: the resumed agent could not be stamped: HooksError: headroom: $.state.set: implementers down'] },
     },
     {
@@ -2257,6 +2271,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { count: true }, { call: B }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2265,6 +2280,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { end: true }, { advance: 0 }, { count: true }, { advance: 10 * MIN }],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2281,6 +2297,7 @@ describe('the resume segment over time', () => {
       ],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2289,6 +2306,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 0 }, { endAfter: { event: 'state.set', key: 'tick', times: 1 } }, { count: true }, { advance: 12_001 }, { advance: 10 * MIN }],
       segments: [],
       draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2297,6 +2315,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { end: true }, { start: true }, { advance: 0 }, { count: true }, { advance: 12_001 }, { look: true }],
       segments: ['⟲ <3m'],
       draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2305,6 +2324,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: [null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2313,6 +2333,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { refuse: { event: 'state.set', key: 'tick' } }, { advance: 0 }, { count: true }, { advance: 12_001 }, { look: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: { logs: ['headroom: the band could not be redrawn: HooksError: headroom: $.state.set: tick down'] },
     },
     {
@@ -2331,6 +2352,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <3m'],
       draws: 1,
+      writes: 0,
       fail: { logs: ['headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down'] },
     },
     {
@@ -2348,6 +2370,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <2m'],
       draws: 1,
+      writes: 0,
       fail: { logs: ['headroom: the band could not be redrawn: HooksError: headroom: $.state.get: implementers down'] },
     },
     {
@@ -2365,6 +2388,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 1,
       fail: { logs: ['headroom: the tool call could not be stamped: HooksError: headroom: $.state.set: implementers down'] },
     },
     {
@@ -2383,6 +2407,7 @@ describe('the resume segment over time', () => {
       ],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: {
         logs: [
           'headroom: the resume note could not be made: HooksError: headroom: $.state.get: implementers down',
@@ -2407,7 +2432,44 @@ describe('the resume segment over time', () => {
       ],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: { logs: ['headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down'] },
+    },
+    {
+      name: '[Success] When: a busy implementer calls a tool again ; Should: write nothing and arm no timer',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 1_000 }, { call: A }, { look: true }, { count: true }, { call: A }, { call: A }, { look: true }],
+      segments: [null, null],
+      draws: 0,
+      writes: 0,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: an idle implementer calls a tool ; Should: write its call once',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { count: true }, { advance: 1_000 }, { call: A }, { call: A }, { look: true }],
+      segments: ['⟲ <4m', null],
+      draws: 1,
+      writes: 1,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: the main session resumes a busy implementer ; Should: write nothing',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 1_000 }, { call: A }, { look: true }, { count: true }, { send: A }, { look: true }],
+      segments: [null, null],
+      draws: 0,
+      writes: 0,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: an implementer that never reported calls a tool ; Should: write nothing',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { look: true }, { count: true }, { call: A }, { look: true }],
+      segments: [null, null],
+      draws: 0,
+      writes: 0,
+      fail: undefined,
     },
   ]
 
@@ -2416,6 +2478,7 @@ describe('the resume segment over time', () => {
       const listed: { now: AgentInfo[] } = { now: [] }
       const seen: (string | null)[] = []
       const drawn = { count: 0 }
+      const written = { count: 0 }
       const refused: { event: string; key: string }[] = []
       const ending: { at: { event: string; key: string; times: number } | null } = { at: null }
       const endAfter = async (event: string, key: string) => {
@@ -2434,6 +2497,10 @@ describe('the resume segment over time', () => {
       const answers: { next: ToolCallResult } = { next: { result: {} } }
 
       on('state.set', async (_, e, next) => {
+        if (e.key === 'implementers') {
+          written.count += 1
+        }
+
         if (refused.some(one => one.event === 'state.set' && one.key === e.key)) {
           return { deny: `${e.key} down` }
         }
@@ -2519,6 +2586,7 @@ describe('the resume segment over time', () => {
           seen.push((await band.find({ type: 'Text', text: /^\s*⟲ <\d+m$/ }))?.text.trim() ?? null)
         } else if ('count' in step) {
           drawn.count = 0
+          written.count = 0
         } else if ('allow' in step) {
           refused.length = 0
         } else {
@@ -2528,6 +2596,7 @@ describe('the resume segment over time', () => {
 
       expect(seen).toEqual(row.segments)
       expect(about(logs, subjects)).toEqual(row.fail?.logs ?? [])
+      expect(written.count).toBe(row.writes)
       expect(drawn.count).toBe(row.draws)
       await band.unmount()
     })

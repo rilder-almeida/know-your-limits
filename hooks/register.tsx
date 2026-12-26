@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { AgentStatus, EngineInterface, Register, SessionUsage } from 'claude-code'
 
 import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, Reading, Samples } from '../types'
-import { contextOf, deadlineOf, EDITS, idleOf, isWarm, newestIdle, notesOf, refresh } from './agents'
+import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
 import { compact, full, readingsOf, report } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
@@ -695,7 +695,9 @@ const track = async ($: EngineInterface, config: Ladders): Promise<void> => {
 }
 
 const stamp = async ($: EngineInterface, config: Ladders, id: string) => {
-  if ((await read($, implementers))[id] === undefined) {
+  const one = (await read($, implementers))[id]
+
+  if (one === undefined || !isIdle(one)) {
     return
   }
 

@@ -73,7 +73,8 @@ const newestFirst = (all: Implementers): Implementer[] =>
     .filter((one): one is Implementer => one !== undefined)
     .sort((a, b) => b.reportedAt - a.reportedAt)
 
-const isIdle = (one: Implementer): boolean => one.reportedAt > 0 && one.calledAt <= one.reportedAt
+/** Whether an implementer is idle: reported, with no tool call since that report. */
+export const isIdle = (one: Implementer): boolean => one.reportedAt > 0 && one.calledAt <= one.reportedAt
 
 /** The implementers idle on screen: reported, with no tool call since that report. */
 export const idleOf = (all: Implementers): Implementers =>
