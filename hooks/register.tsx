@@ -491,12 +491,33 @@ const derivedOf = (one: WindowReading, now: number, litAt: number | null): Deriv
   burst: one.burst === null || litAt === null ? null : { rate: tenth(one.burst.rate * HOUR), since: new Date(litAt).toISOString() },
 })
 
-const shotOf = (active: Active, lit: Latches, session: MainSession): string =>
-  JSON.stringify({
+const cacheOf = ({ status, cache }: MainSession, now: number): SessionEntry['cache'] => {
+  if (cache === null) {
+    return { state: null, expiresAt: null, lifetime: null, rewrites: null }
+  }
+
+  if (status === 'busy') {
+    return { state: 'active', expiresAt: null, lifetime: cache.ttl, rewrites: cache.recacheTokens }
+  }
+
+  return {
+    state: cache.isWarm && isWarm(cache.expiresAt, now) ? 'warm' : 'cold',
+    expiresAt: cache.expiresAt === null ? null : new Date(cache.expiresAt).toISOString(),
+    lifetime: cache.ttl,
+    rewrites: cache.recacheTokens,
+  }
+}
+
+const shotOf = (active: Active, lit: Latches, session: MainSession, now: number): string => {
+  const { state, expiresAt, lifetime } = cacheOf(session, now)
+
+  return JSON.stringify({
     state: session.status,
+    cache: { state, expiresAt, lifetime },
     level: active.context?.level.name ?? 'ok',
     bursts: [lit.context?.isOn ?? false, ...KINDS.map(kind => lit[kind]?.isOn ?? false)],
   })
+}
 
 const shareNow = async (
   $: EngineInterface,
@@ -513,7 +534,7 @@ const shareNow = async (
   const id = await $.session.id()
   const now = await $.clock.now()
   const mainNow = await read($, main)
-  const shot = shotOf(view.active, view.lit, mainNow)
+  const shot = shotOf(view.active, view.lit, mainNow, now)
   const { readings } = view
   const windowsShot = readings === null ? lastWindows : windowsShotOf(readings.windows)
 
@@ -539,7 +560,7 @@ const shareNow = async (
       fresh: null,
       burst: view.lit.context?.isOn ?? false,
     },
-    cache: { state: null, expiresAt: null, lifetime: null, rewrites: null },
+    cache: cacheOf(mainNow, now),
   }
   const windows =
     readings === null

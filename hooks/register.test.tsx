@@ -2886,8 +2886,15 @@ const aliveAtOf = (text: string | undefined): string | undefined => {
   return parsed.kind === 'ok' ? parsed.doc.sessions['sess-1']?.aliveAt : undefined
 }
 
+const shownOf = (text: string | undefined): string => {
+  const parsed = parseShared(text ?? '')
+  const own = parsed.kind === 'ok' ? parsed.doc.sessions['sess-1'] : undefined
+
+  return JSON.stringify(own === undefined ? null : { ...own, aliveAt: '', updatedAt: '' })
+}
+
 const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => {
-  const counted = { writes: 0, changes: 0, reads: 0, settings: 0, usages: 0, stateReads: 0 }
+  const counted = { writes: 0, changes: 0, shown: 0, reads: 0, settings: 0, usages: 0, stateReads: 0 }
   const who = { id: 'sess-1' }
   const live = {
     percent: 30 as number | undefined,
@@ -2900,6 +2907,7 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
     refused: [] as string[],
     refusedOnce: [] as string[],
     writesRefused: 0,
+    promptCache: undefined as SessionPromptCache | undefined,
   }
   const disk = diskOf(files, extra.manifest)
   const { hookEnv = { CLAUDE_PID: '4242' } } = extra
@@ -2941,6 +2949,7 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
         if (e.path === STATE_FILE) {
           counted.writes += 1
           counted.changes += aliveAtOf(files[e.path]?.text) === aliveAtOf(e.text) && files[e.path] !== undefined ? 1 : 0
+          counted.shown += shownOf(files[e.path]?.text) === shownOf(e.text) ? 0 : 1
         }
 
         if (extra.refuseWrites === true && e.path === STATE_FILE) {
@@ -2960,7 +2969,7 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
 
         return live.isUsageDown
           ? { deny: 'usage down' }
-          : { value: { startedAt: live.startedAt, context: { window: 1_000_000, tokens: 300_000, percent: live.percent }, rateLimits: live.limits } }
+          : { value: { startedAt: live.startedAt, context: { window: 1_000_000, tokens: 300_000, percent: live.percent }, rateLimits: live.limits, promptCache: live.promptCache } }
       },
     },
     { files, stored: extra.stored, env: extra.env ?? { CLAUDE_CONFIG_DIR: CFG } },
@@ -3079,6 +3088,152 @@ test('[Success] When: a measure writes a window ; Should: stamp the window with 
 
   expect(stored(files)?.account.windows.five_hour?.updatedAt).toBe(new Date(NOW + 1000).toISOString())
   expect(about(logs, SHARED)).toEqual([])
+})
+
+type ShareStep = { measure: SessionPromptCache | undefined } | { state: SessionState['status'] } | { advance: number } | { count: true }
+
+const shareStep = async ($: Engine, live: { promptCache: SessionPromptCache | undefined }, clock: { advance: (ms: number) => Promise<void> }, step: ShareStep) => {
+  if ('measure' in step) {
+    live.promptCache = step.measure
+    await $.session.measure({ context: { window: 1_000_000, tokens: 300_000, percent: 30 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
+  } else if ('state' in step) {
+    await $.session.state({ status: step.state })
+  } else if ('advance' in step) {
+    await clock.advance(step.advance)
+  }
+}
+
+const CACHE_1H: SessionPromptCache = { isWarm: true, expiresAt: NOW + 38 * MIN, ttl: '1h', recacheTokens: 150_000 }
+
+describe('[Success] When: the session has a prompt cache ; Should: write its cache part', () => {
+  for (const row of [
+    {
+      name: '[Success] When: no measure brought a prompt cache ; Should: write every cache field as null',
+      kept: null,
+      steps: [{ measure: undefined }],
+      state: 'idle',
+      cache: { state: null, expiresAt: null, lifetime: null, rewrites: null },
+    },
+    {
+      name: '[Success] When: the session is idle with a warm cache ; Should: write warm, its deadline, its lifetime and its rewrite',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'warm', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: a turn runs ; Should: write active with no deadline',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'idle' }, { state: 'busy' }],
+      state: 'busy',
+      cache: { state: 'active', expiresAt: null, lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the session waits on the person with a warm cache ; Should: write warm',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'waiting' }],
+      state: 'waiting',
+      cache: { state: 'warm', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the clock passes the deadline while idle ; Should: write cold with the engine deadline',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'idle' }, { advance: 38 * MIN }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the mod reloads during a turn ; Should: write busy and active at the next heartbeat',
+      kept: { status: 'busy', cache: null },
+      steps: [{ measure: CACHE_1H }, { advance: MINUTE }],
+      state: 'busy',
+      cache: { state: 'active', expiresAt: null, lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the reading has a warm cache with no rewrite size ; Should: write the rewrite as null',
+      kept: null,
+      steps: [{ measure: { isWarm: true, expiresAt: NOW + 38 * MIN, ttl: '1h' } }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'warm', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: null },
+    },
+  ] satisfies { name: string; kept: MainSession | null; steps: ShareStep[]; state: SessionEntry['state']; cache: SessionEntry['cache'] }[]) {
+    test(row.name, async ($, on) => {
+      const files: Files = {}
+
+      on('state.get', async (_, e, next) => {
+        const got = await next(e)
+
+        if (row.kept !== null && e.key === 'main' && got.value?.value === undefined) {
+          return { value: { value: row.kept, version: got.value?.version ?? 0 } }
+        }
+
+        return got
+      })
+      const { clock, live, logs } = await sharing($, on, files)
+
+      for (const step of row.steps) {
+        await shareStep($, live, clock, step)
+      }
+
+      const own = stored(files)?.sessions['sess-1']
+
+      expect({ state: own?.state, cache: own?.cache }).toEqual({ state: row.state, cache: row.cache })
+      expect(about(logs, SHARED)).toEqual([])
+    })
+  }
+})
+
+const warmUntil = (ms: number, extra: Partial<SessionPromptCache> = {}): SessionPromptCache => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m', recacheTokens: 150_000, ...extra })
+
+describe('[Success] When: the cache moves ; Should: write only on a change the file shows', () => {
+  for (const row of [
+    {
+      name: '[Success] When: five requests of a turn each move the deadline and the rewrite ; Should: write no change',
+      steps: [
+        { measure: warmUntil(MIN) },
+        { state: 'busy' },
+        { count: true },
+        ...[1, 2, 3, 4, 5].map(i => ({ measure: warmUntil(MIN + i * 1_000, { recacheTokens: 150_000 + i }) })),
+      ],
+      shown: 0,
+    },
+    {
+      name: '[Success] When: an idle measure moves the deadline ; Should: write one change',
+      steps: [{ measure: warmUntil(MIN) }, { state: 'idle' }, { count: true }, { measure: warmUntil(2 * MIN) }],
+      shown: 1,
+    },
+    {
+      name: '[Success] When: an idle measure moves only the rewrite ; Should: write no change',
+      steps: [{ measure: warmUntil(MIN) }, { state: 'idle' }, { count: true }, { measure: warmUntil(MIN, { recacheTokens: 160_000 }) }],
+      shown: 0,
+    },
+    {
+      name: '[Success] When: an idle measure moves the lifetime from 5m to 1h ; Should: write one change',
+      steps: [{ measure: warmUntil(MIN) }, { state: 'idle' }, { count: true }, { measure: warmUntil(MIN, { ttl: '1h' }) }],
+      shown: 1,
+    },
+    {
+      name: '[Success] When: an idle warm cache goes cold ; Should: write one change and none in the ten minutes after',
+      steps: [{ measure: warmUntil(3 * MIN + 12_000) }, { state: 'idle' }, { count: true }, { advance: 3 * MIN + 12_000 }, { advance: 10 * MIN }],
+      shown: 1,
+    },
+  ] satisfies { name: string; steps: ShareStep[]; shown: number }[]) {
+    test(row.name, async ($, on) => {
+      const files: Files = {}
+      const { clock, live, counted, logs } = await sharing($, on, files)
+
+      for (const step of row.steps) {
+        if ('count' in step) {
+          counted.shown = 0
+        }
+
+        await shareStep($, live, clock, step)
+      }
+
+      expect(counted.shown).toBe(row.shown)
+      expect(about(logs, SHARED)).toEqual([])
+    })
+  }
 })
 
 test('[Success] When: an idle session at 40 beats over a newer file window at 60 ; Should: leave the window at 60', async ($, on) => {
