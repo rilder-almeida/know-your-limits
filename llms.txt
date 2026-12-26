@@ -13,7 +13,7 @@
 
 ## Use
 
-- The band above the prompt is always visible. Compact row: `●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h`
+- The band above the prompt is always visible. Compact row: `●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h`
   - Four dots: context level (`ok`, `warm`, `hot`, `full`). Filled dots show the level reached.
   - `5h`, `7d`: the 5-hour and 7-day rate-limit windows.
   - `▲`/`▼` and a percent: pace, faster or slower than an even spread until the reset.

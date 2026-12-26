@@ -3,7 +3,7 @@
 A gauge for your Claude Code session. headroom shows how full the context window is and how fast you spend your rate limits, in one quiet line above the prompt. When a number gets high, it warns you, asks you, or stops tool calls, as you choose.
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h        [+]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       [+]
 ```
 
 headroom also tells Claude, at each subagent report, whether it costs less to resume an idle subagent or to start a fresh one. headroom reads every number from Claude Code itself. It starts no extra process and makes no model call.
@@ -40,7 +40,7 @@ The band appears above the prompt at the next session start. You do not need to 
 ## Read the band in ten seconds
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h        [+]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       [+]
 ↑        ↑  ↑      ↑                             ↑
 1        2  3      4                             5
 ```
@@ -54,20 +54,22 @@ The band appears above the prompt at the next session start. You do not need to 
 While a burst is on (a sudden spike in spend or in context fill, see [Bursts](#bursts)), the row ends with the burst symbol `󰈸`:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h   󰈸   [+]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   󰈸   [+]
 ```
 
 While a subagent that edited files waits with a warm cache, the row shows `⟲` and the time that its cache stays warm, before the burst symbol:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h   ⟲ <4m   [+]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   ⟲ <4m   [+]
 ```
 
 `⟲ <4m` means that the cache of the newest idle subagent goes cold in less than 4 minutes. In gray, a resume of that subagent costs less than a fresh agent. In yellow, with a `!` (`⟲ <4m!`), the subagent grew past the context where it began to edit, so resume it before its cache goes cold or start a fresh agent. A `+2` after it counts the other idle subagents whose cache is still warm. See [Subagents](#subagents).
 
 While the session waits for you, the row shows `↵` and the time that the prompt cache of the main conversation stays warm:
 
-    ●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%   ↵ <38m   [+]
+```
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%!   ↵ <38m   [+]
+```
 
 A message that you send after that time writes the whole context to the cache again, which costs more. `↵` is always gray. It hides while a turn or a background agent runs.
 
@@ -356,7 +358,7 @@ Every open headroom session keeps one file current: `$CLAUDE_CONFIG_DIR/headroom
 - a window moves one whole point
 - a level or a burst changes
 - the session state changes
-- the session's prompt cache changes, when no turn runs
+- the prompt cache changes its state or lifetime, or changes its expiry time while no turn runs
 - one minute passes
 - the session ends, and its entry goes
 
