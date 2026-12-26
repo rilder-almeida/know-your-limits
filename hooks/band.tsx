@@ -225,7 +225,7 @@ export const compact = (band: BandInput): Span[] => {
   known.forEach((one, i) => {
     spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${one.label} `), paceSpan(one))
 
-    if (!one.isReset && one.out !== null) {
+    if (one.out !== null) {
       spans.push({ text: ` ⧗ ${duration(one.out).replace(' ', '')}` })
     }
   })
