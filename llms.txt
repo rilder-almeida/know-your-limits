@@ -13,15 +13,18 @@
 
 ## Use
 
-- The band above the prompt is always visible. Compact row: `●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h`
+- The band above the prompt is always visible. Compact row: `●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h`
   - Four dots: context level (`ok`, `warm`, `hot`, `full`). Filled dots show the level reached.
   - `5h`, `7d`: the 5-hour and 7-day rate-limit windows.
   - `▲`/`▼` and a percent: pace, faster or slower than an even spread until the reset.
   - `⧗` and a time: when the window runs out at the current speed. No `⧗` means that the window lasts until its reset.
   - Colors: gray `ok`, yellow `warm`, orange `hot`, red `full`/`over`.
-  - `⟲ <4m`: the cache of the newest idle subagent that edited files stays warm for less than 4 more minutes. Gray: a resume costs less than a fresh agent. Yellow: its context grew past the context where it began to edit.
+  - `⟲ <4m`: the cache of the newest idle subagent that edited files stays warm for less than 4 more minutes. Gray: a resume costs less than a fresh agent. Yellow, with `!` (`⟲ <4m!`): its context grew past the context where it began to edit. `+2` after it: two more idle subagents have a warm cache.
+  - `↵ <38m`: while the session waits for you, the prompt cache of the main conversation stays warm for less than 38 more minutes. Always gray. Hidden while a turn or a background agent runs.
+  - `!`, `!!`, `!!!` after a pace: the level `warm`, `hot`, `over`, so it reads without color.
+  - `5h --`: the window reset and no reading came after the reset. `n/a`: no figure yet.
   - `󰈸` at the end: a burst is on (see Bursts).
-- Select `[-]` at the end of the row to open the full view, and again to close it. The full view opens with the title `headroom`, then rows `now`, `pace`, `level` (for example `warm <65%`: warm until 65%) and `out`, the burst symbol next to the number in burst, then a gray summary line after a blank line. The choice persists across sessions.
+- Select `[+]` at the end of the row to open the full view, and `[-]` to close it. The full view opens with the title `headroom`, then rows `now`, `pace`, `level` (for example `warm <65%`: warm until 65%) and `out`, the burst symbol next to the number in burst, then a gray summary line after a blank line. The choice persists across sessions.
 - `/headroom` prints the same reading as text, with the summary line at the end.
 - Summary line example: `Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 1h05 before its reset, at 17:35. The last 20 minutes burned 60% per hour, enough to empty it by 16:50. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.` Times are local.
 - Without a Claude subscription there are no rate-limit windows, so only the context level shows.

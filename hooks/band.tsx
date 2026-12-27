@@ -1,7 +1,7 @@
 import type { Color } from 'claude-code'
 
-import type { Held, HistoryEntry, Implementers, Latches, LevelName, Reading, Samples } from '../types'
-import { agentRows, boundOf, deadlineOf, idleOf, newestIdle } from './agents'
+import type { Held, HistoryEntry, Implementers, Latches, LevelName, MainSession, Reading, Samples } from '../types'
+import { agentRows, boundOf, deadlineOf, idleOf, isWarm, newestIdle } from './agents'
 import type { Ladders } from './config'
 import { contextRise, lookbackOf, usageRate } from './burst'
 import { duration, projectionOf } from './forecast'
@@ -10,7 +10,7 @@ import { summary } from './summary'
 import { contextHit, isKind, paceOf, rangeOf, stageOf, timingOf, windowHit, windowOf } from './levels'
 import type { Kind, Limit } from './levels'
 
-/** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
+/** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the main session's state and prompt cache, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
 export type BandInput = {
   reading: Reading | null
   history: Partial<Record<Kind, readonly HistoryEntry[]>>
@@ -19,6 +19,7 @@ export type BandInput = {
   latches: Latches
   held: Held
   implementers: Implementers
+  main: MainSession
   config: Ladders
   now: number
   offset: (ms: number) => number
@@ -134,6 +135,14 @@ const COLORS: Record<LevelName | 'ok', Color> = {
   over: 'error',
 }
 
+const MARKS: Record<LevelName | 'ok', string> = {
+  ok: '',
+  warm: '!',
+  hot: '!!',
+  over: '!!!',
+  full: '!!!',
+}
+
 const subtle = (text: string): Span => ({ text, color: 'subtle' })
 
 /** The text of a row, its colors dropped. */
@@ -152,15 +161,19 @@ const outText = (out: number | null): string => (out === null ? '·' : duration(
 const windows = (readings: Readings): Column[] =>
   readings.windows
     .filter(one => one.isKnown)
-    .map(one => ({
-      label: one.label,
-      used: `${one.limit.percentUsed}%`,
-      pace: one.pace === null ? 'n/a' : signed(one.pace.value),
-      level: one.pace === null ? '·' : `${one.pace.level} ${one.pace.range}`,
-      color: COLORS[one.pace?.level ?? 'ok'],
-      out: outText(one.out),
-      isBurst: one.isBurst,
-    }))
+    .map(one =>
+      one.isReset
+        ? { label: one.label, used: '--', pace: '--', level: 'reset', color: COLORS.ok, out: '·', isBurst: one.isBurst }
+        : {
+            label: one.label,
+            used: `${one.limit.percentUsed}%`,
+            pace: one.pace === null ? 'n/a' : signed(one.pace.value),
+            level: one.pace === null ? '·' : `${one.pace.level} ${one.pace.range}`,
+            color: COLORS[one.pace?.level ?? 'ok'],
+            out: outText(one.out),
+            isBurst: one.isBurst,
+          },
+    )
 
 const context = ({ figure, isBurst }: ContextReading) => ({
   percent: figure?.percent,
@@ -172,13 +185,34 @@ const context = ({ figure, isBurst }: ContextReading) => ({
 
 const marked = (text: string, isBurst: boolean, symbol: string): string => (isBurst ? `${text} ${symbol}` : text)
 
+const arrowOf = (pace: Pace): string => `${pace.value < 0 ? '▼' : '▲'}${Math.abs(pace.value)}%${MARKS[pace.level]}`
+
+const paceSpan = (one: WindowReading): Span => {
+  if (one.isReset) {
+    return { text: '--', color: COLORS.ok }
+  }
+
+  return one.pace === null ? { text: 'n/a', color: COLORS.ok } : { text: arrowOf(one.pace), color: COLORS[one.pace.level] }
+}
+
 const resume = (band: BandInput): Span | null => {
   const newest = band.config.agentsNote ? newestIdle(band.implementers) : undefined
   const bound = newest === undefined ? null : boundOf(deadlineOf(newest), band.now)
 
-  return newest === undefined || bound === null
-    ? null
-    : { text: `   ⟲ ${bound}`, color: newest.context <= newest.began ? COLORS.ok : COLORS.warm }
+  if (newest === undefined || bound === null) {
+    return null
+  }
+
+  const isPast = newest.context > newest.began
+  const warm = Object.values(idleOf(band.implementers)).filter(one => one.id !== newest.id && isWarm(deadlineOf(one), band.now)).length
+
+  return { text: `   ⟲ ${bound}${isPast ? '!' : ''}${warm > 0 ? ` +${warm}` : ''}`, color: isPast ? COLORS.warm : COLORS.ok }
+}
+
+const awaited = ({ main, now }: BandInput): Span | null => {
+  const bound = main.status === 'busy' || main.cache?.isWarm !== true ? null : boundOf(main.cache.expiresAt, now)
+
+  return bound === null ? null : { text: `   ↵ ${bound}`, color: COLORS.ok }
 }
 
 const agents = (band: BandInput): Span[][] => {
@@ -187,36 +221,25 @@ const agents = (band: BandInput): Span[][] => {
   return band.config.agentsNote && Object.keys(idle).length > 0 ? [[{ text: ' ' }], ...agentRows(idle, band.now)] : []
 }
 
-/** The always-visible row: context stage dots, pace per window and its run-out time when it runs out before the reset, the time left on the newest idle implementer's warm cache, then the burst symbol while any burst is on. */
+/** The always-visible row: context stage dots, pace per window with its level mark and its run-out time when it runs out before the reset, `--` for a window reset with no reading since, the time left on the main session's warm prompt cache while the session awaits the person, the time left on the newest idle implementer's warm cache with `!` once it grew past the context it began editing at and `+N` for the other warm idle implementers, then the burst symbol while any burst is on. */
 export const compact = (band: BandInput): Span[] => {
   const readings = readingsOf(band)
   const ctx = context(readings.context)
   const dots = [0, 1, 2, 3].map(i => (i <= ctx.stage ? '●' : '○')).join('')
-  const columns = windows(readings)
+  const known = readings.windows.filter(one => one.isKnown)
   const spans: Span[] = [{ text: dots, color: ctx.stage < 0 ? 'subtle' : ctx.color }]
 
-  columns.forEach((column, i) => {
-    const arrow =
-      column.pace === 'n/a'
-        ? 'n/a'
-        : column.pace.startsWith('-')
-          ? `▼${column.pace.slice(1)}`
-          : `▲${column.pace.replace('+', '')}`
+  known.forEach((one, i) => {
+    spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${one.label} `), paceSpan(one))
 
-    spans.push(subtle(i === 0 ? '  │  ' : '   '), subtle(`${column.label} `), { text: arrow, color: column.color })
-
-    if (column.out !== '·') {
-      spans.push({ text: ` ⧗ ${column.out.replace(' ', '')}` })
+    if (one.out !== null) {
+      spans.push({ text: ` ⧗ ${duration(one.out).replace(' ', '')}` })
     }
   })
 
-  const segment = resume(band)
+  spans.push(...[awaited(band), resume(band)].filter(span => span !== null))
 
-  if (segment !== null) {
-    spans.push(segment)
-  }
-
-  if (ctx.isBurst || columns.some(column => column.isBurst)) {
+  if (ctx.isBurst || known.some(one => one.isBurst)) {
     spans.push({ text: `   ${band.config.symbol}`, color: 'error' })
   }
 

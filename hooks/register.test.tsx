@@ -1,10 +1,10 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, AgentReportInput, AgentReportResult, Args, Hook, On, PluginOptions, RenderSurface, SessionRateLimit, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
+import type { AgentInfo, AgentReportInput, AgentReportResult, Args, Hook, On, PluginOptions, RenderSurface, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
 import { parseShared, pathsOf } from './state'
 import type { SessionEntry, Shared } from './state'
-import type { Armed } from '../types'
+import type { Armed, MainSession } from '../types'
 
 const HOUR = 3_600_000
 const NOW = Date.UTC(2026, 10, 23, 12)
@@ -91,7 +91,7 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   const files = world.files ?? {}
   const env = world.env ?? { HOME: HOME_DIR }
   const store: Record<string, unknown> = { ...world.stored }
-  const last: Pick<SessionUsage, 'context' | 'rateLimits'> = { context: { window: 1_000_000 }, rateLimits: [] }
+  const last: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'> = { context: { window: 1_000_000 }, rateLimits: [] }
   const root = pathsOf({ configDir: env.CLAUDE_CONFIG_DIR, home: env.HOME, userProfile: env.USERPROFILE })?.root
   const disk = diskOf(files)
 
@@ -115,11 +115,12 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
       ((_, e) => {
         last.context = e.context
         last.rateLimits = e.rateLimits
+        last.promptCache = e.promptCache
 
         return { changed: e.changed }
       }),
   )
-  on('session.usage', over['session.usage'] ?? (() => ({ value: { startedAt: NOW, context: last.context, rateLimits: last.rateLimits } })))
+  on('session.usage', over['session.usage'] ?? (() => ({ value: { startedAt: NOW, context: last.context, rateLimits: last.rateLimits, promptCache: last.promptCache } })))
   on('session.id', over['session.id'] ?? (() => ({ value: 'sess-1' })))
   on('session.cwd', over['session.cwd'] ?? (() => ({ value: '/work' })))
   on('session.surfaces', over['session.surfaces'] ?? (() => ({ value: ['terminal'] })))
@@ -548,7 +549,7 @@ test('the details button toggles the full view', async ($, on) => {
 
   await measure(10)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await band.find({ key: 'details' }))?.props.label).toBe('[-]')
+  expect((await band.find({ key: 'details' }))?.props.label).toBe('[+]')
 
   await band.press({ key: 'details' })
 
@@ -561,6 +562,7 @@ test('the details button toggles the full view', async ($, on) => {
 
   expect(await band.find({ type: 'Text', text: 'level  ok <45%' })).toBeUndefined()
   expect(await band.find({ type: 'Text', text: 'headroom' })).toBeUndefined()
+  expect((await band.find({ key: 'details' }))?.props.label).toBe('[+]')
   await band.unmount()
 })
 
@@ -2101,7 +2103,7 @@ type TickStep =
   | { refuse: { event: 'state.get' | 'state.set'; key: string } }
   | { allow: true }
 
-type TickRow = { name: string; options: PluginOptions; steps: TickStep[]; segments: (string | null)[]; draws: number; fail: { logs: string[] } | undefined }
+type TickRow = { name: string; options: PluginOptions; steps: TickStep[]; segments: (string | null)[]; draws: number; writes: number; fail: { logs: string[] } | undefined }
 
 const LEFT_3M12 = { lastRequest: { at: NOW - 108_000, model: 'claude-opus-5-5', cacheTtl: '5m' as const } }
 
@@ -2126,6 +2128,25 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <4m', '⟲ <4m', '⟲ <3m', '⟲ <2m'],
       draws: 2,
+      writes: 0,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: the idle implementer grew past the context it began editing at ; Should: draw the segment with its mark',
+      options: {},
+      steps: [
+        { list: [agent(A, 'impl-a', LEFT_3M12)] },
+        { edit: A },
+        { list: [agent(A, 'impl-a', { ...LEFT_3M12, tokenCount: 200_000 })] },
+        { report: A },
+        { look: true },
+        { count: true },
+        { advance: 12_001 },
+        { look: true },
+      ],
+      segments: ['⟲ <4m!', '⟲ <3m!'],
+      draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2143,6 +2164,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <1m', null],
       draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2151,6 +2173,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { call: A }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2159,6 +2182,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: A }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2167,6 +2191,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: 'impl-a' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2175,6 +2200,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: A, answer: { deny: 'refused' } }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2183,6 +2209,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: A, answer: { result: {}, isError: true } }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2191,6 +2218,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: 'impl-a [r1]' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2199,6 +2227,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: `${A} [r1]` }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2207,6 +2236,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'fix [p2] impl', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { send: 'fix [p2] impl' }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m', null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2215,6 +2245,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: 'reviewer-b' }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2223,6 +2254,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 1_000 }, { count: true }, { send: A, from: B }, { look: true }],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2231,6 +2263,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { advance: 1_000 }, { count: true }, { send: 42 }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2248,6 +2281,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 1,
       fail: { logs: ['headroom: the resumed agent could not be stamped: HooksError: headroom: $.state.set: implementers down'] },
     },
     {
@@ -2256,6 +2290,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { count: true }, { call: B }, { look: true }],
       segments: ['⟲ <4m', '⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2264,6 +2299,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { end: true }, { advance: 0 }, { count: true }, { advance: 10 * MIN }],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2280,6 +2316,7 @@ describe('the resume segment over time', () => {
       ],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2288,6 +2325,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 0 }, { endAfter: { event: 'state.set', key: 'tick', times: 1 } }, { count: true }, { advance: 12_001 }, { advance: 10 * MIN }],
       segments: [],
       draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2296,6 +2334,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { end: true }, { start: true }, { advance: 0 }, { count: true }, { advance: 12_001 }, { look: true }],
       segments: ['⟲ <3m'],
       draws: 1,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2304,6 +2343,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { count: true }, { advance: 10 * MIN }],
       segments: [null],
       draws: 0,
+      writes: 0,
       fail: undefined,
     },
     {
@@ -2312,6 +2352,7 @@ describe('the resume segment over time', () => {
       steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { refuse: { event: 'state.set', key: 'tick' } }, { advance: 0 }, { count: true }, { advance: 12_001 }, { look: true }, { advance: 10 * MIN }],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 0,
       fail: { logs: ['headroom: the band could not be redrawn: HooksError: headroom: $.state.set: tick down'] },
     },
     {
@@ -2330,6 +2371,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <3m'],
       draws: 1,
+      writes: 0,
       fail: { logs: ['headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down'] },
     },
     {
@@ -2347,6 +2389,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <2m'],
       draws: 1,
+      writes: 0,
       fail: { logs: ['headroom: the band could not be redrawn: HooksError: headroom: $.state.get: implementers down'] },
     },
     {
@@ -2364,6 +2407,7 @@ describe('the resume segment over time', () => {
       ],
       segments: ['⟲ <4m'],
       draws: 0,
+      writes: 1,
       fail: { logs: ['headroom: the tool call could not be stamped: HooksError: headroom: $.state.set: implementers down'] },
     },
     {
@@ -2382,6 +2426,7 @@ describe('the resume segment over time', () => {
       ],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: {
         logs: [
           'headroom: the resume note could not be made: HooksError: headroom: $.state.get: implementers down',
@@ -2406,7 +2451,44 @@ describe('the resume segment over time', () => {
       ],
       segments: [],
       draws: 0,
+      writes: 0,
       fail: { logs: ['headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down'] },
+    },
+    {
+      name: '[Success] When: a busy implementer calls a tool again ; Should: write nothing and arm no timer',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 1_000 }, { call: A }, { look: true }, { count: true }, { call: A }, { call: A }, { look: true }],
+      segments: [null, null],
+      draws: 0,
+      writes: 0,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: an idle implementer calls a tool ; Should: write its call once',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { look: true }, { count: true }, { advance: 1_000 }, { call: A }, { call: A }, { look: true }],
+      segments: ['⟲ <4m', null],
+      draws: 1,
+      writes: 1,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: the main session resumes a busy implementer ; Should: write nothing',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { report: A }, { advance: 1_000 }, { call: A }, { look: true }, { count: true }, { send: A }, { look: true }],
+      segments: [null, null],
+      draws: 0,
+      writes: 0,
+      fail: undefined,
+    },
+    {
+      name: '[Success] When: an implementer that never reported calls a tool ; Should: write nothing',
+      options: {},
+      steps: [{ list: [agent(A, 'impl-a', LEFT_3M12)] }, { edit: A }, { look: true }, { count: true }, { call: A }, { look: true }],
+      segments: [null, null],
+      draws: 0,
+      writes: 0,
+      fail: undefined,
     },
   ]
 
@@ -2415,6 +2497,7 @@ describe('the resume segment over time', () => {
       const listed: { now: AgentInfo[] } = { now: [] }
       const seen: (string | null)[] = []
       const drawn = { count: 0 }
+      const written = { count: 0 }
       const refused: { event: string; key: string }[] = []
       const ending: { at: { event: string; key: string; times: number } | null } = { at: null }
       const endAfter = async (event: string, key: string) => {
@@ -2433,6 +2516,10 @@ describe('the resume segment over time', () => {
       const answers: { next: ToolCallResult } = { next: { result: {} } }
 
       on('state.set', async (_, e, next) => {
+        if (e.key === 'implementers') {
+          written.count += 1
+        }
+
         if (refused.some(one => one.event === 'state.set' && one.key === e.key)) {
           return { deny: `${e.key} down` }
         }
@@ -2515,9 +2602,10 @@ describe('the resume segment over time', () => {
         } else if ('start' in step) {
           await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
         } else if ('look' in step) {
-          seen.push((await band.find({ type: 'Text', text: /^\s*⟲ <\d+m$/ }))?.text.trim() ?? null)
+          seen.push((await band.find({ type: 'Text', text: /^\s*⟲ <\d+m!?( \+\d+)?$/ }))?.text.trim() ?? null)
         } else if ('count' in step) {
           drawn.count = 0
+          written.count = 0
         } else if ('allow' in step) {
           refused.length = 0
         } else {
@@ -2527,8 +2615,221 @@ describe('the resume segment over time', () => {
 
       expect(seen).toEqual(row.segments)
       expect(about(logs, subjects)).toEqual(row.fail?.logs ?? [])
+      expect(written.count).toBe(row.writes)
       expect(drawn.count).toBe(row.draws)
       await band.unmount()
+    })
+  }
+})
+
+type CacheStep =
+  | { list: AgentInfo[] }
+  | { edit: string }
+  | { report: string }
+  | { state: SessionState['status'] }
+  | { measure: SessionPromptCache }
+  | { usage: SessionPromptCache }
+  | { advance: number }
+  | { look: true }
+  | { count: true }
+
+type CacheRow = { name: string; kept: MainSession | null; steps: CacheStep[]; segments: (string | null)[]; draws: number }
+
+type ReadRow = CacheRow & { reads: number }
+
+const warmFor = (ms: number): SessionPromptCache => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m', recacheTokens: 150_000 })
+
+const playCache = async ($: Engine, on: On, kept: MainSession | null, steps: CacheStep[]) => {
+  const listed: { now: AgentInfo[] } = { now: [] }
+  const seen: (string | null)[] = []
+  const drawn = { count: 0 }
+  const reads = { count: 0 }
+
+  on('state.get', async (_, e, next) => {
+    const got = await next(e)
+
+    reads.count += e.key === 'main' ? 1 : 0
+
+    if (kept !== null && e.key === 'main' && got.value?.value === undefined) {
+      return { value: { value: kept, version: got.value?.version ?? 0 } }
+    }
+
+    return got
+  })
+  on('ui.render', ($, e) => {
+    drawn.count += 1
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  const engine: { cache: SessionPromptCache | undefined } = { cache: undefined }
+  const { clock, logs } = await simulate(
+    $,
+    on,
+    {
+      'agent.list': () => ({ value: listed.now }),
+      'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000 }, rateLimits: [], promptCache: engine.cache } }),
+    },
+    { env: {} },
+  )
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+  for (const [i, step] of steps.entries()) {
+    if ('list' in step) {
+      listed.now = step.list
+    } else if ('edit' in step) {
+      await $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: `call-${i}`, agentId: step.edit })
+    } else if ('report' in step) {
+      await $.agent.report(toMain(step.report))
+    } else if ('state' in step) {
+      await $.session.state({ status: step.state })
+    } else if ('measure' in step) {
+      engine.cache = step.measure
+      await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
+    } else if ('usage' in step) {
+      engine.cache = step.usage
+    } else if ('advance' in step) {
+      await clock.advance(step.advance)
+    } else if ('look' in step) {
+      seen.push((await band.find({ type: 'Text', text: /^\s*↵ <\d+m$/ }))?.text.trim() ?? null)
+    } else {
+      drawn.count = 0
+      reads.count = 0
+    }
+  }
+
+  return { band, seen, drawn, reads, logs }
+}
+
+describe('the main cache segment over time', () => {
+  const rows: CacheRow[] = [
+    {
+      name: '[Success] When: the session goes idle with a warm cache ; Should: show ↵ and redraw it once a minute',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { advance: 12_001 }, { look: true }, { advance: 60_000 }, { look: true }],
+      segments: ['↵ <4m', '↵ <3m', '↵ <2m'],
+      draws: 2,
+    },
+    {
+      name: '[Success] When: a turn starts ; Should: hide ↵',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { state: 'busy' }, { look: true }, { advance: 10 * MIN }],
+      segments: ['↵ <4m', null],
+      draws: 1,
+    },
+    {
+      name: '[Success] When: the cache reaches its deadline while idle ; Should: drop ↵ and redraw no more',
+      kept: null,
+      steps: [{ measure: warmFor(30_000) }, { state: 'idle' }, { look: true }, { count: true }, { advance: 30_000 }, { look: true }, { advance: 10 * MIN }],
+      segments: ['↵ <1m', null],
+      draws: 1,
+    },
+    {
+      name: '[Success] When: the mod reloads during a turn ; Should: keep busy and show no ↵ after the reload',
+      kept: { status: 'busy', cache: null },
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { look: true }, { count: true }, { advance: 10 * MIN }],
+      segments: [null],
+      draws: 0,
+    },
+    {
+      name: '[Success] When: an idle implementer and the main cache count down ; Should: redraw at the nearer minute boundary',
+      kept: null,
+      steps: [
+        { list: [agent(A, 'impl-a', LEFT_3M12)] },
+        { edit: A },
+        { report: A },
+        { measure: warmFor(5 * MIN + 40_000) },
+        { state: 'idle' },
+        { look: true },
+        { count: true },
+        { advance: 12_001 },
+        { look: true },
+        { advance: 28_000 },
+        { look: true },
+      ],
+      segments: ['↵ <6m', '↵ <6m', '↵ <5m'],
+      draws: 2,
+    },
+    {
+      name: '[Success] When: the cache is not warm while idle ; Should: show no ↵ and run no timer',
+      kept: null,
+      steps: [{ measure: { ...warmFor(3 * MIN + 12_000), isWarm: false } }, { state: 'idle' }, { look: true }, { count: true }, { advance: 10 * MIN }],
+      segments: [null],
+      draws: 0,
+    },
+    {
+      name: '[Success] When: the engine moves the deadline with no measure ; Should: read it again at the redraw and keep ↵',
+      kept: null,
+      steps: [{ measure: warmFor(30_000) }, { state: 'idle' }, { usage: warmFor(3 * MIN + 12_000) }, { look: true }, { count: true }, { advance: 30_000 }, { look: true }],
+      segments: ['↵ <1m', '↵ <3m'],
+      draws: 1,
+    },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { band, seen, drawn, logs } = await playCache($, on, row.kept, row.steps)
+
+      expect(seen).toEqual(row.segments)
+      expect(drawn.count).toBe(row.draws)
+      expect(about(logs, ['headroom: the band'])).toEqual([])
+      await band.unmount()
+    })
+  }
+})
+
+describe('the main cache redraw timer filter', () => {
+  const rows: ReadRow[] = [
+    {
+      name: '[Success] When: a measure brings the same prompt cache ; Should: leave the redraw timer as it is',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { measure: warmFor(3 * MIN + 12_000) }, { look: true }],
+      segments: ['↵ <4m', '↵ <4m'],
+      draws: 1,
+      reads: 3,
+    },
+    {
+      name: '[Success] When: the session state repeats ; Should: leave the redraw timer as it is',
+      kept: null,
+      steps: [{ measure: warmFor(3 * MIN + 12_000) }, { state: 'idle' }, { look: true }, { count: true }, { state: 'idle' }, { look: true }],
+      segments: ['↵ <4m', '↵ <4m'],
+      draws: 0,
+      reads: 1,
+    },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { band, seen, drawn, reads, logs } = await playCache($, on, row.kept, row.steps)
+
+      expect(seen).toEqual(row.segments)
+      expect(drawn.count).toBe(row.draws)
+      expect(reads.count).toBe(row.reads)
+      expect(about(logs, ['headroom: the band'])).toEqual([])
+      await band.unmount()
+    })
+  }
+})
+
+describe('[Fail] When: the main session write is refused ; Should: log it and answer the hook', () => {
+  for (const row of [
+    {
+      name: '[Fail] When: a state change cannot be kept ; Should: log it and answer the state hook',
+      raise: ($: Engine) => $.session.state({ status: 'busy' }),
+      answer: { status: 'busy' },
+    },
+    {
+      name: '[Fail] When: a measured prompt cache cannot be kept ; Should: log it and answer the measure hook',
+      raise: ($: Engine) => $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: warmFor(MIN), changed: ['promptCache'] }),
+      answer: { changed: ['promptCache'] },
+    },
+  ] satisfies { name: string; raise: ($: Engine) => Promise<unknown>; answer: unknown }[]) {
+    test(row.name, async ($, on) => {
+      on('state.set', (_, e, next) => (e.key === 'main' ? { deny: 'main down' } : next(e)))
+      const { logs } = await simulate($, on, {}, { env: {} })
+
+      expect(await row.raise($)).toEqual(row.answer)
+      expect(about(logs, ['headroom: the main session'])).toEqual(['headroom: the main session could not be kept: HooksError: headroom: $.state.set: main down'])
     })
   }
 })
@@ -2654,8 +2955,15 @@ const aliveAtOf = (text: string | undefined): string | undefined => {
   return parsed.kind === 'ok' ? parsed.doc.sessions['sess-1']?.aliveAt : undefined
 }
 
+const shownOf = (text: string | undefined): string => {
+  const parsed = parseShared(text ?? '')
+  const own = parsed.kind === 'ok' ? parsed.doc.sessions['sess-1'] : undefined
+
+  return JSON.stringify(own === undefined ? null : { ...own, aliveAt: '', updatedAt: '' })
+}
+
 const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => {
-  const counted = { writes: 0, changes: 0, reads: 0, settings: 0, usages: 0, stateReads: 0 }
+  const counted = { writes: 0, changes: 0, shown: 0, reads: 0, settings: 0, usages: 0, stateReads: 0 }
   const who = { id: 'sess-1' }
   const live = {
     percent: 30 as number | undefined,
@@ -2668,6 +2976,8 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
     refused: [] as string[],
     refusedOnce: [] as string[],
     writesRefused: 0,
+    usageRefused: 0,
+    promptCache: undefined as SessionPromptCache | undefined,
   }
   const disk = diskOf(files, extra.manifest)
   const { hookEnv = { CLAUDE_PID: '4242' } } = extra
@@ -2709,6 +3019,7 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
         if (e.path === STATE_FILE) {
           counted.writes += 1
           counted.changes += aliveAtOf(files[e.path]?.text) === aliveAtOf(e.text) && files[e.path] !== undefined ? 1 : 0
+          counted.shown += shownOf(files[e.path]?.text) === shownOf(e.text) ? 0 : 1
         }
 
         if (extra.refuseWrites === true && e.path === STATE_FILE) {
@@ -2726,9 +3037,15 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
       'session.usage': () => {
         counted.usages += 1
 
+        if (live.usageRefused > 0) {
+          live.usageRefused -= 1
+
+          return { deny: 'usage down' }
+        }
+
         return live.isUsageDown
           ? { deny: 'usage down' }
-          : { value: { startedAt: live.startedAt, context: { window: 1_000_000, tokens: 300_000, percent: live.percent }, rateLimits: live.limits } }
+          : { value: { startedAt: live.startedAt, context: { window: 1_000_000, tokens: 300_000, percent: live.percent }, rateLimits: live.limits, promptCache: live.promptCache } }
       },
     },
     { files, stored: extra.stored, env: extra.env ?? { CLAUDE_CONFIG_DIR: CFG } },
@@ -2847,6 +3164,193 @@ test('[Success] When: a measure writes a window ; Should: stamp the window with 
 
   expect(stored(files)?.account.windows.five_hour?.updatedAt).toBe(new Date(NOW + 1000).toISOString())
   expect(about(logs, SHARED)).toEqual([])
+})
+
+type ShareStep = { measure: SessionPromptCache | undefined } | { state: SessionState['status'] } | { advance: number } | { count: true }
+
+const shareStep = async ($: Engine, live: { promptCache: SessionPromptCache | undefined }, clock: { advance: (ms: number) => Promise<void> }, step: ShareStep) => {
+  if ('measure' in step) {
+    live.promptCache = step.measure
+    await $.session.measure({ context: { window: 1_000_000, tokens: 300_000, percent: 30 }, rateLimits: [], promptCache: step.measure, changed: ['promptCache'] })
+  } else if ('state' in step) {
+    await $.session.state({ status: step.state })
+  } else if ('advance' in step) {
+    await clock.advance(step.advance)
+  }
+}
+
+const CACHE_1H: SessionPromptCache = { isWarm: true, expiresAt: NOW + 38 * MIN, ttl: '1h', recacheTokens: 150_000 }
+
+describe('[Success] When: the session has a prompt cache ; Should: write its cache part', () => {
+  for (const row of [
+    {
+      name: '[Success] When: no measure brought a prompt cache ; Should: write every cache field as null',
+      kept: null,
+      steps: [{ measure: undefined }],
+      state: 'idle',
+      cache: { state: null, expiresAt: null, lifetime: null, rewrites: null },
+    },
+    {
+      name: '[Success] When: the session is idle with a warm cache ; Should: write warm, its deadline, its lifetime and its rewrite',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'warm', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: a turn runs ; Should: write active with no deadline',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'idle' }, { state: 'busy' }],
+      state: 'busy',
+      cache: { state: 'active', expiresAt: null, lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the session waits on the person with a warm cache ; Should: write warm',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'waiting' }],
+      state: 'waiting',
+      cache: { state: 'warm', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the clock passes the deadline while idle ; Should: write cold with the engine deadline',
+      kept: null,
+      steps: [{ measure: CACHE_1H }, { state: 'idle' }, { advance: 38 * MIN }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the deadline passes between two heartbeats ; Should: write cold at that moment',
+      kept: null,
+      steps: [{ measure: { ...CACHE_1H, expiresAt: NOW + 3 * MIN + 12_000 } }, { state: 'idle' }, { advance: 3 * MIN + 12_000 }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: new Date(NOW + 3 * MIN + 12_000).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the mod reloads during a turn ; Should: write busy and active at the next heartbeat',
+      kept: { status: 'busy', cache: null },
+      steps: [{ measure: CACHE_1H }, { advance: MINUTE }],
+      state: 'busy',
+      cache: { state: 'active', expiresAt: null, lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the engine says the cache is not warm before its deadline ; Should: write cold',
+      kept: null,
+      steps: [{ measure: { ...CACHE_1H, isWarm: false } }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the reading has a cache with no deadline ; Should: write cold with no deadline',
+      kept: null,
+      steps: [{ measure: { isWarm: false, ttl: '5m', recacheTokens: 150_000 } }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'cold', expiresAt: null, lifetime: '5m', rewrites: 150000 },
+    },
+    {
+      name: '[Success] When: the reading has a warm cache with no rewrite size ; Should: write the rewrite as null',
+      kept: null,
+      steps: [{ measure: { isWarm: true, expiresAt: NOW + 38 * MIN, ttl: '1h' } }, { state: 'idle' }],
+      state: 'idle',
+      cache: { state: 'warm', expiresAt: new Date(NOW + 38 * MIN).toISOString(), lifetime: '1h', rewrites: null },
+    },
+  ] satisfies { name: string; kept: MainSession | null; steps: ShareStep[]; state: SessionEntry['state']; cache: SessionEntry['cache'] }[]) {
+    test(row.name, async ($, on) => {
+      const files: Files = {}
+
+      on('state.get', async (_, e, next) => {
+        const got = await next(e)
+
+        if (row.kept !== null && e.key === 'main' && got.value?.value === undefined) {
+          return { value: { value: row.kept, version: got.value?.version ?? 0 } }
+        }
+
+        return got
+      })
+      const { clock, live, logs } = await sharing($, on, files)
+
+      for (const step of row.steps) {
+        await shareStep($, live, clock, step)
+      }
+
+      const own = stored(files)?.sessions['sess-1']
+
+      expect({ state: own?.state, cache: own?.cache }).toEqual({ state: row.state, cache: row.cache })
+      expect(about(logs, SHARED)).toEqual([])
+    })
+  }
+})
+
+test('[Fail] When: the usage read in the redraw timer fails ; Should: log it, drop ↵ at its deadline and write cold', async ($, on) => {
+  const files: Files = {}
+  const { clock, live, logs } = await sharing($, on, files)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  const look = async () => (await band.find({ type: 'Text', text: /^\s*↵ <\d+m$/ }))?.text.trim() ?? null
+
+  await shareStep($, live, clock, { measure: { ...CACHE_1H, expiresAt: NOW + 3 * MIN + 12_000 } })
+  await shareStep($, live, clock, { state: 'idle' })
+  live.usageRefused = 1
+  await clock.advance(12_001)
+  const shown = await look()
+  await clock.advance(3 * MIN)
+
+  expect([shown, await look()]).toEqual(['↵ <3m', null])
+  expect(stored(files)?.sessions['sess-1']?.cache.state).toBe('cold')
+  expect(about(logs, ['headroom: the prompt cache'])).toEqual(['headroom: the prompt cache could not be read: HooksError: headroom: $.session.usage: usage down'])
+  expect(about(logs, SHARED)).toEqual([])
+  await band.unmount()
+})
+
+const warmUntil = (ms: number, extra: Partial<SessionPromptCache> = {}): SessionPromptCache => ({ isWarm: true, expiresAt: NOW + ms, ttl: '5m', recacheTokens: 150_000, ...extra })
+
+describe('[Success] When: the cache moves ; Should: write only on a change the file shows', () => {
+  for (const row of [
+    {
+      name: '[Success] When: five requests of a turn each move the deadline and the rewrite ; Should: write no change',
+      steps: [
+        { measure: warmUntil(MIN) },
+        { state: 'busy' },
+        { count: true },
+        ...[1, 2, 3, 4, 5].map(i => ({ measure: warmUntil(MIN + i * 1_000, { recacheTokens: 150_000 + i }) })),
+      ],
+      shown: 0,
+    },
+    {
+      name: '[Success] When: an idle measure moves the deadline ; Should: write one change',
+      steps: [{ measure: warmUntil(MIN) }, { state: 'idle' }, { count: true }, { measure: warmUntil(2 * MIN) }],
+      shown: 1,
+    },
+    {
+      name: '[Success] When: an idle measure moves only the rewrite ; Should: write no change',
+      steps: [{ measure: warmUntil(MIN) }, { state: 'idle' }, { count: true }, { measure: warmUntil(MIN, { recacheTokens: 160_000 }) }],
+      shown: 0,
+    },
+    {
+      name: '[Success] When: an idle measure moves the lifetime from 5m to 1h ; Should: write one change',
+      steps: [{ measure: warmUntil(MIN) }, { state: 'idle' }, { count: true }, { measure: warmUntil(MIN, { ttl: '1h' }) }],
+      shown: 1,
+    },
+    {
+      name: '[Success] When: an idle warm cache goes cold ; Should: write one change and none in the ten minutes after',
+      steps: [{ measure: warmUntil(3 * MIN + 12_000) }, { state: 'idle' }, { count: true }, { advance: 3 * MIN + 12_000 }, { advance: 10 * MIN }],
+      shown: 1,
+    },
+  ] satisfies { name: string; steps: ShareStep[]; shown: number }[]) {
+    test(row.name, async ($, on) => {
+      const files: Files = {}
+      const { clock, live, counted, logs } = await sharing($, on, files)
+
+      for (const step of row.steps) {
+        if ('count' in step) {
+          counted.shown = 0
+        }
+
+        await shareStep($, live, clock, step)
+      }
+
+      expect(counted.shown).toBe(row.shown)
+      expect(about(logs, SHARED)).toEqual([])
+    })
+  }
 })
 
 test('[Success] When: an idle session at 40 beats over a newer file window at 60 ; Should: leave the window at 60', async ($, on) => {

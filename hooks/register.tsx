@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentStatus, EngineInterface, Register, SessionUsage } from 'claude-code'
+import type { AgentStatus, EngineInterface, Register, SessionPromptCache, SessionUsage } from 'claude-code'
 
-import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, Reading, Samples } from '../types'
-import { contextOf, deadlineOf, EDITS, idleOf, isWarm, newestIdle, notesOf, refresh } from './agents'
+import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Reading, Samples } from '../types'
+import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
 import { compact, full, readingsOf, report } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
@@ -41,6 +41,7 @@ const calls = atom({ plugin: 'headroom', key: 'calls' } as const, 0)
 const held = atom({ plugin: 'headroom', key: 'held' } as const, {} as Held)
 const implementers = atom({ plugin: 'headroom', key: 'implementers' } as const, {} as Implementers)
 const tick = atom({ plugin: 'headroom', key: 'tick' } as const, 0)
+const main = atom({ plugin: 'headroom', key: 'main' } as const, { status: 'idle', cache: null } as MainSession)
 
 const offset = (ms: number): number => new Date(ms).getTimezoneOffset()
 
@@ -80,10 +81,32 @@ const bandOf = async ($: EngineInterface, config: Ladders, last: Reading | null)
   latches: await read($, latches),
   held: await read($, held),
   implementers: await read($, implementers),
+  main: await read($, main),
   config,
   now: await $.clock.now(),
   offset,
 })
+
+const cacheFrom = (cache: SessionPromptCache | undefined): MainSession['cache'] =>
+  cache === undefined ? null : { isWarm: cache.isWarm, expiresAt: cache.expiresAt ?? null, ttl: cache.ttl, recacheTokens: cache.recacheTokens ?? null }
+
+const keepMain = async ($: EngineInterface, change: Partial<MainSession>): Promise<boolean> => {
+  try {
+    const was = await read($, main)
+
+    if (JSON.stringify({ ...was, ...change }) === JSON.stringify(was)) {
+      return false
+    }
+
+    await update($, main, prev => ({ ...prev, ...change }))
+
+    return true
+  } catch (error) {
+    $.ui.log(`headroom: the main session could not be kept: ${String(error)}`, { to: 'debug' })
+
+    return false
+  }
+}
 
 const readingOf = (usage: Pick<SessionUsage, 'context' | 'rateLimits'>): Reading => ({
   context: usage.context.percent,
@@ -365,7 +388,6 @@ let started: { procStart: string | null } | null = null
 let lastShot = ''
 let lastWindows = ''
 let beating: { cancel: () => void } | null = null
-let working: SessionEntry['state'] = 'idle'
 const written = new Map<string, Facts>()
 
 const fieldOf = (value: unknown, key: string): unknown => (value as Record<string, unknown> | null | undefined)?.[key]
@@ -469,12 +491,33 @@ const derivedOf = (one: WindowReading, now: number, litAt: number | null): Deriv
   burst: one.burst === null || litAt === null ? null : { rate: tenth(one.burst.rate * HOUR), since: new Date(litAt).toISOString() },
 })
 
-const shotOf = (active: Active, lit: Latches): string =>
-  JSON.stringify({
-    state: working,
+const cacheOf = ({ status, cache }: MainSession, now: number): SessionEntry['cache'] => {
+  if (cache === null) {
+    return { state: null, expiresAt: null, lifetime: null, rewrites: null }
+  }
+
+  if (status === 'busy') {
+    return { state: 'active', expiresAt: null, lifetime: cache.ttl, rewrites: cache.recacheTokens }
+  }
+
+  return {
+    state: cache.isWarm && isWarm(cache.expiresAt, now) ? 'warm' : 'cold',
+    expiresAt: cache.expiresAt === null ? null : new Date(cache.expiresAt).toISOString(),
+    lifetime: cache.ttl,
+    rewrites: cache.recacheTokens,
+  }
+}
+
+const shotOf = (active: Active, lit: Latches, session: MainSession, now: number): string => {
+  const { state, expiresAt, lifetime } = cacheOf(session, now)
+
+  return JSON.stringify({
+    state: session.status,
+    cache: { state, expiresAt, lifetime },
     level: active.context?.level.name ?? 'ok',
     bursts: [lit.context?.isOn ?? false, ...KINDS.map(kind => lit[kind]?.isOn ?? false)],
   })
+}
 
 const shareNow = async (
   $: EngineInterface,
@@ -490,7 +533,8 @@ const shareNow = async (
 
   const id = await $.session.id()
   const now = await $.clock.now()
-  const shot = shotOf(view.active, view.lit)
+  const mainNow = await read($, main)
+  const shot = shotOf(view.active, view.lit, mainNow, now)
   const { readings } = view
   const windowsShot = readings === null ? lastWindows : windowsShotOf(readings.windows)
 
@@ -507,7 +551,7 @@ const shareNow = async (
     startedAt: new Date((await $.session.usage()).startedAt).toISOString(),
     aliveAt: stamp,
     updatedAt: stamp,
-    state: working,
+    state: mainNow.status,
     context: {
       percent: context.percent ?? null,
       tokens: context.tokens ?? null,
@@ -516,7 +560,7 @@ const shareNow = async (
       fresh: null,
       burst: view.lit.context?.isOn ?? false,
     },
-    cache: { state: null, expiresAt: null, lifetime: null, rewrites: null },
+    cache: cacheOf(mainNow, now),
   }
   const windows =
     readings === null
@@ -588,10 +632,13 @@ const leave = async ($: EngineInterface, config: Ladders, known: Facts, id: stri
 const measure = (
   $: EngineInterface,
   config: Ladders,
-  e: Pick<SessionUsage, 'context' | 'rateLimits'>,
+  e: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'>,
   isToolCall = false,
 ) =>
   enqueue(async () => {
+    if (await keepMain($, { cache: cacheFrom(e.promptCache) })) {
+      await rearm($, config)
+    }
     const known = await factsOf($)
 
     if (known !== null && (await read($, history)) === null) {
@@ -657,18 +704,48 @@ const notesFor = async ($: EngineInterface, id: string): Promise<string> => {
 let ticking: { cancel: () => void } | null = null
 let tracks = 0
 
-const leftOf = async ($: EngineInterface, config: Ladders): Promise<number | null> => {
+const waitOf = async ($: EngineInterface, config: Ladders): Promise<number | null> => {
   const newest = config.agentsNote ? newestIdle(await read($, implementers)) : undefined
-  const deadline = newest === undefined ? null : deadlineOf(newest)
+  const { status, cache } = await read($, main)
   const now = await $.clock.now()
+  const waits = [newest === undefined ? null : deadlineOf(newest), status === 'busy' || cache?.isWarm !== true ? null : cache.expiresAt]
+    .filter((deadline): deadline is number => deadline !== null && isWarm(deadline, now))
+    .map(deadline => deadline - now)
+    .map(left => (left < MINUTE ? left : (left % MINUTE) + 1))
 
-  return deadline === null || !isWarm(deadline, now) ? null : deadline - now
+  return waits.length === 0 ? null : Math.min(...waits)
 }
+
+const redraw = async ($: EngineInterface, config: Ladders, mine: number): Promise<void> => {
+  const usage = await $.session.usage().catch((error: unknown) => {
+    $.ui.log(`headroom: the prompt cache could not be read: ${String(error)}`, { to: 'debug' })
+
+    return undefined
+  })
+
+  if (usage !== undefined) {
+    await keepMain($, { cache: cacheFrom(usage.promptCache) })
+  }
+  await update($, tick, n => n + 1)
+
+  if (mine === tracks) {
+    await track($, config)
+  }
+
+  await enqueue(() => shareAfterState($, config)).catch((error: unknown) => {
+    $.ui.log(`${NOTE} could not be updated: ${String(error)}`, { to: 'debug' })
+  })
+}
+
+const rearm = ($: EngineInterface, config: Ladders): Promise<void> =>
+  track($, config).catch((error: unknown) => {
+    $.ui.log(`headroom: the band redraw could not be armed: ${String(error)}`, { to: 'debug' })
+  })
 
 const track = async ($: EngineInterface, config: Ladders): Promise<void> => {
   tracks += 1
   const mine = tracks
-  const left = await leftOf($, config).catch((error: unknown) => {
+  const wait = await waitOf($, config).catch((error: unknown) => {
     if (mine === tracks) {
       ticking?.cancel()
       ticking = null
@@ -683,19 +760,19 @@ const track = async ($: EngineInterface, config: Ladders): Promise<void> => {
 
   ticking?.cancel()
   ticking =
-    left === null
+    wait === null
       ? null
-      : $.clock.after(left < MINUTE ? left : (left % MINUTE) + 1, () => {
-          update($, tick, n => n + 1)
-            .then(() => (mine === tracks ? track($, config) : undefined))
-            .catch((error: unknown) => {
-              $.ui.log(`headroom: the band could not be redrawn: ${String(error)}`, { to: 'debug' })
-            })
+      : $.clock.after(wait, () => {
+          redraw($, config, mine).catch((error: unknown) => {
+            $.ui.log(`headroom: the band could not be redrawn: ${String(error)}`, { to: 'debug' })
+          })
         })
 }
 
 const stamp = async ($: EngineInterface, config: Ladders, id: string) => {
-  if ((await read($, implementers))[id] === undefined) {
+  const one = (await read($, implementers))[id]
+
+  if (one === undefined || !isIdle(one)) {
     return
   }
 
@@ -792,9 +869,7 @@ export const register: Register = (on, options) => {
       description: 'Show context, rate-limit windows, pace and run-out time',
     })
 
-    await track($, config).catch((error: unknown) => {
-      $.ui.log(`headroom: the band redraw could not be armed: ${String(error)}`, { to: 'debug' })
-    })
+    await rearm($, config)
     heartbeat($, config)
 
     return next(e)
@@ -827,7 +902,9 @@ export const register: Register = (on, options) => {
   })
 
   on('session.state', async ($, e, next) => {
-    working = e.status
+    if (await keepMain($, { status: e.status })) {
+      await rearm($, config)
+    }
     await enqueue(() => shareAfterState($, config)).catch((error: unknown) => {
       $.ui.log(`${NOTE} could not be updated: ${String(error)}`, { to: 'debug' })
     })
@@ -953,9 +1030,7 @@ export const register: Register = (on, options) => {
       return ''
     })
 
-    await track($, config).catch((error: unknown) => {
-      $.ui.log(`headroom: the band redraw could not be armed: ${String(error)}`, { to: 'debug' })
-    })
+    await rearm($, config)
 
     if (result.consumed !== undefined || e.parentAgentId !== undefined || !config.agentsNote || notes === '') {
       return result
@@ -1031,7 +1106,7 @@ export const register: Register = (on, options) => {
             <Box key="band-head" flexDirection="row">
               {row(spans, i)}
               <Box flexGrow={1} />
-              <Button key="details" plain label="[-]" onPress={toggle} />
+              <Button key="details" plain label={isFull ? '[-]' : '[+]'} onPress={toggle} />
             </Box>
           ) : (
             row(spans, i)

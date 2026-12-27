@@ -5,7 +5,7 @@ import { compact, full, plain, readingsOf } from './band'
 import type { BandInput } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
-import type { Implementer, Reading } from '../types'
+import type { Implementer, MainSession, Reading } from '../types'
 
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -23,6 +23,7 @@ const input = (context: number | undefined, rateLimits: Reading['rateLimits']): 
   latches: {},
   held: {},
   implementers: {},
+  main: { status: 'idle', cache: null },
   config: ladders({}),
   now: NOW,
   offset: ZERO,
@@ -68,13 +69,13 @@ describe('compact', () => {
       {
         name: '[Success] When: the context and 5h are warm and 7d is hot ; Should: color those marks warning and claude',
         band: WARM,
-        expected: '●●○○  │  5h ▲31% ⧗ 1h44   7d ▲70% ⧗ 2d19h',
+        expected: '●●○○  │  5h ▲31%! ⧗ 1h44   7d ▲70%!! ⧗ 2d19h',
         colors: ['warning', 'warning', 'claude'],
       },
       {
         name: '[Success] When: the context is full and 5h is over ; Should: color the marks error',
         band: TIGHT,
-        expected: '●●●●  │  5h ▲326% ⧗ 35m',
+        expected: '●●●●  │  5h ▲326%!!! ⧗ 35m',
         colors: ['error', 'error'],
       },
       {
@@ -86,7 +87,7 @@ describe('compact', () => {
       {
         name: '[Success] When: a window kind is unknown ; Should: leave it out of the row',
         band: input(52, [{ kind: 'spend_limit', percentUsed: 30, resetsAt: at(HOUR) }, FIVE]),
-        expected: '●●○○  │  5h ▲31% ⧗ 1h44',
+        expected: '●●○○  │  5h ▲31%! ⧗ 1h44',
         colors: ['warning', 'warning'],
       },
       {
@@ -101,9 +102,33 @@ describe('compact', () => {
         expected: '●●○○  │  5h n/a ⧗ 3h47',
         colors: ['warning'],
       },
+      {
+        name: '[Success] When: a window reset with no reading since ; Should: draw -- for it in the ok color',
+        band: input(52, [{ kind: 'five_hour', percentUsed: 61, resetsAt: at(-MIN) }]),
+        expected: '●●○○  │  5h --',
+        colors: ['warning', 'inactive'],
+      },
+      {
+        name: '[Success] When: a window paces exactly at its limit ; Should: draw an upward arrow and no mark in the ok color',
+        band: input(52, [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(2.5 * HOUR) }]),
+        expected: '●●○○  │  5h ▲0%',
+        colors: ['warning', 'inactive'],
+      },
+      {
+        name: '[Success] When: a window at 100% used reset with no reading since ; Should: draw -- with no run-out time in the ok color',
+        band: input(52, [{ kind: 'five_hour', percentUsed: 100, resetsAt: at(-MIN) }]),
+        expected: '●●○○  │  5h --',
+        colors: ['warning', 'inactive'],
+      },
+      {
+        name: "[Success] When: one window is reset and the other has a pace ; Should: draw -- beside the other's pace and mark",
+        band: input(52, [{ kind: 'five_hour', percentUsed: 61, resetsAt: at(-MIN) }, { kind: 'seven_day', percentUsed: 44, resetsAt: at(114.82 * HOUR) }]),
+        expected: '●●○○  │  5h --   7d ▲70%!! ⧗ 2d19h',
+        colors: ['warning', 'inactive', 'claude'],
+      },
     ] satisfies { name: string; band: BandInput; expected: string; colors: string[] }[]) {
       const spans = compact(row.band)
-      const marks = spans.filter(span => /^[●○▲▼]/.test(span.text)).map(span => span.color)
+      const marks = spans.filter(span => /^[●○▲▼-]/.test(span.text)).map(span => span.color)
 
       expect(plain(spans), row.name).toBe(row.expected)
       expect(marks, row.name).toEqual(row.colors)
@@ -162,6 +187,17 @@ describe('full', () => {
           'now    52%                │ now        3%',
           'level  warm <65%          │ pace       n/a',
           '                          │ level      ·',
+          '                          │ out        ·',
+        ],
+      },
+      {
+        name: '[Success] When: a window reset with no reading since ; Should: show -- for now and pace, reset for level and · for out',
+        band: input(52, [{ kind: 'five_hour', percentUsed: 61, resetsAt: at(-MIN) }]),
+        expected: [
+          'context                   │            5h',
+          'now    52%                │ now        --',
+          'level  warm <65%          │ pace       --',
+          '                          │ level      reset',
           '                          │ out        ·',
         ],
       },
@@ -265,7 +301,7 @@ describe('the resume segment in the compact row', () => {
       {
         name: '[Success] When: the newest idle implementer is past began ; Should: draw the segment in warning',
         band: { ...CALM, implementers: { a: implementer('a', 'fix-r3', 192_000, { context: 170_000 }) } },
-        expected: `${CALM_ROW}   ⟲ <4m`,
+        expected: `${CALM_ROW}   ⟲ <4m!`,
         color: 'warning',
       },
       {
@@ -319,14 +355,147 @@ describe('the resume segment in the compact row', () => {
       {
         name: '[Success] When: a burst is on ; Should: put the segment before the burst symbol',
         band: { ...BURST, implementers: { a: implementer('a', 'fix-r3', 192_000) } },
-        expected: `●●○○  │  5h ▲269% ⧗ 37m   7d ▲70% ⧗ 2d19h   ⟲ <4m   ${FIRE}`,
+        expected: `●●○○  │  5h ▲269%!!! ⧗ 37m   7d ▲70%!! ⧗ 2d19h   ⟲ <4m   ${FIRE}`,
         color: 'inactive',
+      },
+      {
+        name: '[Success] When: two other idle implementers are warm ; Should: end the segment with +2',
+        band: {
+          ...CALM,
+          implementers: {
+            a: implementer('a', 'fix-r3', 192_000),
+            b: implementer('b', 'impl-p2', 2 * MIN, { reportedAt: NOW - 2 * MIN }),
+            c: implementer('c', 'impl-p3', 2 * MIN, { reportedAt: NOW - 3 * MIN }),
+          },
+        },
+        expected: `${CALM_ROW}   ⟲ <4m +2`,
+        color: 'inactive',
+      },
+      {
+        name: '[Success] When: one other idle implementer is cold ; Should: count only the warm ones',
+        band: {
+          ...CALM,
+          implementers: {
+            a: implementer('a', 'fix-r3', 192_000),
+            b: implementer('b', 'impl-p2', 2 * MIN, { reportedAt: NOW - 2 * MIN }),
+            c: implementer('c', 'impl-p3', -MIN, { reportedAt: NOW - 3 * MIN }),
+          },
+        },
+        expected: `${CALM_ROW}   ⟲ <4m +1`,
+        color: 'inactive',
+      },
+      {
+        name: '[Success] When: another implementer is warm but called a tool since its report ; Should: not count it',
+        band: {
+          ...CALM,
+          implementers: { a: implementer('a', 'fix-r3', 192_000), b: implementer('b', 'impl-p2', 2 * MIN, { reportedAt: NOW - 2 * MIN, calledAt: NOW }) },
+        },
+        expected: `${CALM_ROW}   ⟲ <4m`,
+        color: 'inactive',
+      },
+      {
+        name: '[Success] When: the newest idle implementer is past began and another is warm ; Should: put the mark before +1',
+        band: {
+          ...CALM,
+          implementers: { a: implementer('a', 'fix-r3', 192_000, { context: 170_000 }), b: implementer('b', 'impl-p2', 2 * MIN, { reportedAt: NOW - 2 * MIN }) },
+        },
+        expected: `${CALM_ROW}   ⟲ <4m! +1`,
+        color: 'warning',
       },
     ] satisfies { name: string; band: BandInput; expected: string; color: Color | undefined }[]) {
       const spans = compact(row.band)
 
       expect(plain(spans), row.name).toBe(row.expected)
       expect(spans.find(span => span.text.includes('⟲'))?.color, row.name).toBe(row.color)
+    }
+  })
+})
+
+const WARM_CACHE: MainSession['cache'] = { isWarm: true, expiresAt: NOW + 37.5 * MIN, ttl: '1h', recacheTokens: 150_000 }
+
+describe('the main cache segment in the compact row', () => {
+  test('[Success] When: the main session has a prompt cache ; Should: draw the cache segment while the person is awaited', () => {
+    for (const row of [
+      {
+        name: '[Success] When: the session is idle with a warm cache ; Should: draw ↵ <38m in gray',
+        band: { ...CALM, main: { status: 'idle', cache: WARM_CACHE } },
+        expected: `${CALM_ROW}   ↵ <38m`,
+        color: 'inactive',
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: the session waits on the person with a warm cache ; Should: draw ↵ <38m in gray',
+        band: { ...CALM, main: { status: 'waiting', cache: WARM_CACHE } },
+        expected: `${CALM_ROW}   ↵ <38m`,
+        color: 'inactive',
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: the session is busy with a warm cache ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'busy', cache: WARM_CACHE } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: the cache is not warm ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'idle', cache: { ...WARM_CACHE, isWarm: false } } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: the cache says warm with its deadline behind now ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'idle', cache: { ...WARM_CACHE, expiresAt: NOW - 1 } } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: the session has no prompt cache yet ; Should: draw no cache segment',
+        band: { ...CALM, main: { status: 'idle', cache: null } },
+        expected: CALM_ROW,
+        color: undefined,
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: agents_note is off ; Should: still draw ↵ <38m',
+        band: { ...CALM, config: ladders({ agents_note: false }), main: { status: 'idle', cache: WARM_CACHE } },
+        expected: `${CALM_ROW}   ↵ <38m`,
+        color: 'inactive',
+        resume: undefined,
+        burst: undefined,
+      },
+      {
+        name: '[Success] When: every segment is on ; Should: draw the windows, ↵, ⟲ and the burst symbol in that order, each in its color',
+        band: {
+          ...BURST,
+          latches: { five_hour: { isOn: true, belowSince: null, litAt: NOW - 5 * MIN, told: null } },
+          main: { status: 'idle', cache: WARM_CACHE },
+          implementers: {
+            a: implementer('a', 'fix-r3', 192_000, { context: 170_000 }),
+            b: implementer('b', 'impl-p2', 2 * MIN, { reportedAt: NOW - 2 * MIN }),
+            c: implementer('c', 'impl-p3', 2 * MIN, { reportedAt: NOW - 3 * MIN }),
+          },
+        },
+        expected: `●●○○  │  5h ▲269%!!! ⧗ 37m   7d ▲70%!! ⧗ 2d19h   ↵ <38m   ⟲ <4m! +2   ${FIRE}`,
+        color: 'inactive',
+        resume: 'warning',
+        burst: 'error',
+      },
+    ] satisfies { name: string; band: BandInput; expected: string; color: Color | undefined; resume: Color | undefined; burst: Color | undefined }[]) {
+      const spans = compact(row.band)
+
+      expect(plain(spans), row.name).toBe(row.expected)
+      expect(spans.find(span => span.text.includes('↵'))?.color, row.name).toBe(row.color)
+      expect(spans.find(span => span.text.includes('⟲'))?.color, row.name).toBe(row.resume)
+      expect(spans.find(span => span.text.includes(FIRE))?.color, row.name).toBe(row.burst)
     }
   })
 })

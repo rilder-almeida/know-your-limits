@@ -3,7 +3,7 @@
 A gauge for your Claude Code session. headroom shows how full the context window is and how fast you spend your rate limits, in one quiet line above the prompt. When a number gets high, it warns you, asks you, or stops tool calls, as you choose.
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h        [-]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       [+]
 ```
 
 headroom also tells Claude, at each subagent report, whether it costs less to resume an idle subagent or to start a fresh one. headroom reads every number from Claude Code itself. It starts no extra process and makes no model call.
@@ -40,7 +40,7 @@ The band appears above the prompt at the next session start. You do not need to 
 ## Read the band in ten seconds
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h        [-]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       [+]
 ↑        ↑  ↑      ↑                             ↑
 1        2  3      4                             5
 ```
@@ -49,21 +49,29 @@ The band appears above the prompt at the next session start. You do not need to 
 2. The rate-limit window: `5h` for 5 hours, `7d` for 7 days.
 3. Pace: `▲` faster than an even spread until the reset, `▼` slower.
 4. Run-out time: how long until this window runs out at the current speed. A window with no `⧗` lasts until its reset.
-5. The button `[-]` that opens and closes the full view.
+5. The button `[+]` that opens the full view. In the full view, it reads `[-]` and closes it.
 
 While a burst is on (a sudden spike in spend or in context fill, see [Bursts](#bursts)), the row ends with the burst symbol `󰈸`:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h   󰈸   [-]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   󰈸   [+]
 ```
 
 While a subagent that edited files waits with a warm cache, the row shows `⟲` and the time that its cache stays warm, before the burst symbol:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39% ⧗ 2d19h   ⟲ <4m   [-]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   ⟲ <4m   [+]
 ```
 
-`⟲ <4m` means that the cache of the newest idle subagent goes cold in less than 4 minutes. In gray, a resume of that subagent costs less than a fresh agent. In yellow, the subagent grew past the context where it began to edit, so resume it before its cache goes cold or start a fresh agent. See [Subagents](#subagents).
+`⟲ <4m` means that the cache of the newest idle subagent goes cold in less than 4 minutes. In gray, a resume of that subagent costs less than a fresh agent. In yellow, with a `!` (`⟲ <4m!`), the subagent grew past the context where it began to edit, so resume it before its cache goes cold or start a fresh agent. A `+2` after it counts the other idle subagents whose cache is still warm. See [Subagents](#subagents).
+
+While the session waits for you, the row shows `↵` and the time that the prompt cache of the main conversation stays warm:
+
+```
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%!   ↵ <38m   [+]
+```
+
+A message that you send after that time writes the whole context to the cache again, which costs more. `↵` is always gray. It hides while a turn or a background agent runs.
 
 The color tells you the level at a glance:
 
@@ -74,7 +82,11 @@ The color tells you the level at a glance:
 | orange | `hot` | Finish what is in flight. |
 | red | `full` or `over` | Stop. |
 
-Select `[-]` at the end of the row to open the full view, and again to close it. headroom keeps your choice across sessions.
+A mark after the pace repeats the level, so you can read it without the color: `!` for `warm`, `!!` for `hot`, `!!!` for `over`. For example, `5h ▲32%!` is a warm 5-hour window.
+
+When a window reset and no reading came after the reset, the row shows `5h --`. The full view then shows `--` for `now` and `pace`, `reset` for `level`, and `·` for `out`. `n/a` means that no figure exists yet.
+
+Select `[+]` at the end of the row to open the full view, and `[-]` to close it. headroom keeps your choice across sessions.
 
 ```
 headroom                                                   [-]
@@ -284,7 +296,7 @@ The label is the name of the agent, or its description when it has no name. The 
 
 ### The band
 
-The compact row shows `⟲ <4m` for the newest idle implementer while its cache is warm. The time is an upper bound in whole minutes: with 3m12 or 3m00 left, the row shows `<4m`. With less than one minute left, it shows `<1m`. The segment goes when that cache goes cold, also when an older implementer is still warm. The segment is gray while the context of the agent is at or under `began`, and yellow when the context is over `began`.
+The compact row shows `⟲ <4m` for the newest idle implementer while its cache is warm. The time is an upper bound in whole minutes: with 3m12 or 3m00 left, the row shows `<4m`. With less than one minute left, it shows `<1m`. The segment goes when that cache goes cold, also when an older implementer is still warm. The segment is gray while the context of the agent is at or under `began`, and yellow when the context is over `began`. The time ends with `!` when the segment is yellow. `+2` after the time counts the other idle implementers whose cache is still warm.
 
 After its rows, the full view shows a block for the three newest idle implementers, warm or cold:
 
@@ -346,6 +358,7 @@ Every open headroom session keeps one file current: `$CLAUDE_CONFIG_DIR/headroom
 - a window moves one whole point
 - a level or a burst changes
 - the session state changes
+- the prompt cache changes its state or lifetime, or changes its expiry time while no turn runs
 - one minute passes
 - the session ends, and its entry goes
 
@@ -357,7 +370,8 @@ It never writes on every tool call.
 - Only the windows headroom knows appear: `five_hour` and `seven_day`.
 - During the first 10% of a window, each window holds `null` in `pace` and `level`. Without a history, it also holds `null` in `atReset`, `rate` and `outAt` then. A window at 100% is the exception: from the start of the window, it holds `pace` at the `pace_over_at` threshold, `level` `over` and `outAt` at the time of the reading.
 - `atReset`, `rate`, `pace`, `level` and `outAt` hold at the time in `updatedAt`. A session writes them again only in the cases above, so they age between writes.
-- Each session holds `null` in `context.fresh` and in every `cache` field.
+- Each session holds `null` in `context.fresh`. Before the first response of a session, every `cache` field is `null`.
+- While a turn or a background agent runs, `cache.state` is `active` and `cache.expiresAt` is `null`, so a request alone starts no write.
 
 ### Top level
 
@@ -400,10 +414,10 @@ It never writes on every tool call.
 | `context.level` | string | `ok`, `warm`, `hot` or `full` |
 | `context.fresh` | object | where a new session would start: `{ "percent", "tokens" }` |
 | `context.burst` | boolean | whether the context burst is lit |
-| `cache.state` | string | `warm`, `cold` or `active` |
-| `cache.expiresAt` | time or null | when the cache goes cold |
+| `cache.state` | string or null | `active` while the session is `busy`, else `warm` or `cold` |
+| `cache.expiresAt` | time or null | when the cache goes cold; `null` while `active` |
 | `cache.lifetime` | string or null | `5m` or `1h` |
-| `cache.rewrites` | tokens | what the next prompt writes to the cache once it is cold |
+| `cache.rewrites` | tokens or null | what the next prompt writes to the cache once it is cold, as Claude Code reports it |
 
 ### `history.<kind>`
 
