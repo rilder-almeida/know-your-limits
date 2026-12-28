@@ -1129,6 +1129,17 @@ describe('readingsOf', () => {
       ).toEqual(row.atResets)
     }
   })
+
+  test('[Success] When: the engine lists 7d before 5h ; Should: leave the input list in the engine order', () => {
+    const band = input(10, [
+      { kind: 'seven_day', percentUsed: 20 },
+      { kind: 'five_hour', percentUsed: 10 },
+    ])
+
+    readingsOf(band)
+
+    expect(band.reading?.rateLimits.map(limit => limit.kind)).toEqual(['seven_day', 'five_hour'])
+  })
 })
 
 describe('report', () => {
