@@ -427,7 +427,7 @@ It never writes on every tool call.
 | `context.tokens` | tokens | the input tokens of the last response |
 | `context.window` | tokens | the model's context window |
 | `context.level` | string | `ok`, `warm`, `hot` or `full` |
-| `context.fresh` | object | where a new session would start: `{ "percent", "tokens" }` |
+| `context.fresh` | object or null | where a new session would start: `{ "percent", "tokens" }`; `null` when Claude Code gives no context breakdown, or when headroom cannot read it |
 | `context.burst` | boolean | whether the context burst is lit |
 | `cache.state` | string or null | `active` while the session is `busy`, else `warm` or `cold` |
 | `cache.expiresAt` | time or null | when the cache goes cold; `null` while `active` |
