@@ -1,4 +1,4 @@
-import type { HistoryEntry, Tuning } from '../types'
+import type { Fresh, HistoryEntry, Tuning } from '../types'
 import { isSameReset } from './forecast'
 import { isKind, KINDS } from './levels'
 import type { Kind } from './levels'
@@ -30,7 +30,7 @@ export type SessionEntry = {
     tokens: number | null
     window: number
     level: string
-    fresh: { percent: number; tokens: number } | null
+    fresh: Fresh | null
     burst: boolean
   }
   cache: { state: string | null; expiresAt: string | null; lifetime: string | null; rewrites: number | null }

@@ -1,6 +1,6 @@
 import type { Color, RenderPropsOf, SessionContextBreakdown } from 'claude-code'
 
-import type { LevelName } from '../types'
+import type { Fresh, LevelName, Sections } from '../types'
 import { boundOf, deadlineOf, idleOf, newestFirst, SHOWN, thousands, verdictOf } from './agents'
 import { COLORS, fit, pad, plain, readingsOf, width } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
@@ -12,10 +12,10 @@ import { localOf, summary } from './summary'
 /** What the panel draws from: the band's input, the `fresh` figure, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
 export type PanelInput = {
   band: BandInput
-  fresh: { percent: number; tokens: number } | null
+  fresh: Fresh | null
   columns: number
   placement: RenderPropsOf['Pane']['placement']
-  sections: { summary: boolean; help: boolean }
+  sections: Sections
 }
 
 const MIN = 60_000
@@ -182,7 +182,7 @@ export const agentsCard = (band: BandInput, columns: number): Span[][] => {
 }
 
 /** Where a fresh session starts: the breakdown's used rows but the messages, summed, and their share of the window it measures against; null with no breakdown. */
-export const freshOf = (breakdown: SessionContextBreakdown | undefined): { percent: number; tokens: number } | null => {
+export const freshOf = (breakdown: SessionContextBreakdown | undefined): Fresh | null => {
   if (breakdown === undefined) {
     return null
   }

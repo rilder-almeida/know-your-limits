@@ -76,6 +76,9 @@ export type MainSession = {
   cache: { isWarm: boolean; expiresAt: number | null; ttl: '5m' | '1h'; recacheTokens: number | null } | null
 }
 
+/** Where a fresh session starts: the share of the window and the tokens of the context that is not conversation. */
+export type Fresh = { percent: number; tokens: number }
+
 /** Which sections of the panel are open. */
 export type Sections = { summary: boolean; help: boolean }
 
