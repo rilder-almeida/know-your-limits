@@ -858,6 +858,7 @@ describe('the panel', () => {
         labels: ['▾ summary [s]', '▸ help [h]'],
         logs: ['headroom: the summary section could not be read: HooksError: headroom: $.store.get: store down', 'headroom: the help section could not be read: HooksError: headroom: $.store.get: store down'],
       },
+      { name: '[Success] When: summary is stored closed and help open ; Should: close the summary and open the help', stored: { summary: false, help: true }, refused: [], labels: ['▸ summary [s]', '▾ help [h]'], logs: [] },
       { name: '[Success] When: help is stored open ; Should: open the help only', stored: { help: true }, refused: [], labels: ['▸ summary [s]', '▾ help [h]'], logs: [] },
       { name: '[Success] When: nothing is stored ; Should: close both', stored: {}, refused: [], labels: ['▸ summary [s]', '▸ help [h]'], logs: [] },
     ] satisfies { name: string; stored: Record<string, unknown>; refused: string[]; labels: string[]; logs: string[] }[]) {
@@ -887,6 +888,20 @@ describe('the panel', () => {
     await pane.unmount()
   })
 
+  test('[Success] When: the band and the pane draw ; Should: draw the bold spans bold and nothing else', async ($, on) => {
+    const { measure } = await harness($, on, {}, { stored: { help: true } })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const boldOf = async (ui: Pick<Mounted, 'findAll'>) => (await ui.findAll({ type: 'Text' })).filter(one => one.props.bold === true).map(one => one.text.trimEnd())
+
+    expect(await boldOf(band)).toEqual([])
+    expect(await boldOf(pane)).toEqual(['headroom', 'help                       [h]', 'bar', 'card', 'row', 'marks', 'levels', 'keys', 'settings', 'this session'])
+    await pane.unmount()
+    await band.unmount()
+  })
+
   test('[Success] When: the pane draws a blank row ; Should: draw it as one space', async ($, on) => {
     const { measure } = await harness($, on, {}, { stored: { help: true } })
 
@@ -907,6 +922,17 @@ describe('the panel', () => {
     const last = texts.indexOf('/config  rows named headroom')
 
     expect(texts.slice(last, last + 5)).toEqual(['/config  rows named headroom', '/config', '  rows named headroom', '', 'this session'])
+    await pane.unmount()
+  })
+
+  test('[Success] When: the help is closed ; Should: start the cards right under the title', async ($, on) => {
+    const { measure } = await harness($, on)
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text.trimEnd())
+
+    expect(texts.slice(0, 3)).toEqual(['headroom', 'this session', 'this session'])
     await pane.unmount()
   })
 
