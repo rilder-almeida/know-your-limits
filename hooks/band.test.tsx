@@ -1,7 +1,7 @@
 import type { Color } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { compact, fit, full, plain, readingsOf } from './band'
+import { compact, fit, full, plain, readingsOf, report } from './band'
 import type { BandInput, Span } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
@@ -1128,6 +1128,17 @@ describe('readingsOf', () => {
         row.name,
       ).toEqual(row.atResets)
     }
+  })
+})
+
+describe('report', () => {
+  test('[Success] When: the engine lists 7d before 5h ; Should: write the 5h line before the 7d line', () => {
+    const lines = report(input(31, [
+      { kind: 'seven_day', percentUsed: 52, resetsAt: at(84 * HOUR) },
+      { kind: 'five_hour', percentUsed: 46, resetsAt: at(2.5 * HOUR) },
+    ])).split('\n')
+
+    expect(lines.map(line => line.split(' ')[0]).filter(word => word === '5h' || word === '7d')).toEqual(['5h', '7d'])
   })
 })
 

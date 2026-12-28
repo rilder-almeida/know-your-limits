@@ -702,6 +702,25 @@ describe('panelRows', () => {
         summary: summary(readingsOf(BOARD)),
       },
       {
+        name: '[Success] When: the engine lists 7d before 5h ; Should: draw the 5h card first',
+        band: {
+          ...BOARD,
+          reading: {
+            context: 52,
+            rateLimits: [
+              { kind: 'seven_day', percentUsed: 44, resetsAt: iso(NOW - 10 * MIN) },
+              { kind: 'five_hour', percentUsed: 61, resetsAt: iso(NOW - 10 * MIN) },
+            ],
+          },
+        },
+        placement: 'dock',
+        columns: 71,
+        sections: { summary: false, help: false },
+        cards: STACKED,
+        help: [],
+        summary: '',
+      },
+      {
         name: '[Success] When: no rate-limit window is known ; Should: start with the this session card',
         band: UNKNOWN,
         placement: 'dock',
