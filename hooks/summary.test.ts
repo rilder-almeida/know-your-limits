@@ -3,7 +3,7 @@ import { describe, expect, test } from 'claude-code/testing'
 import { readingsOf } from './band'
 import type { BandInput, Readings } from './band'
 import { ladders } from './config'
-import { clockAt, summary } from './summary'
+import { clockAt, localOf, summary } from './summary'
 import type { Latches, Reading, Samples } from '../types'
 
 const MIN = 60_000
@@ -396,6 +396,19 @@ describe('clockAt', () => {
       { name: '[Success] When: an offset west of UTC ; Should: give the local time', ms: NOW, offset: 180, expected: '09:00' },
     ]) {
       expect(clockAt(row.ms, NOW, () => row.offset), row.name).toBe(row.expected)
+    }
+  })
+})
+
+describe('localOf', () => {
+  test('[Success] When: a time is read on the local clock ; Should: give its HH:MM, its weekday and whether it falls today', () => {
+    for (const row of [
+      { name: '[Success] When: a time today ; Should: give HH:MM and today', ms: NOW + 95 * MIN, offset: 0, expected: { time: '13:35', weekday: 3, isToday: true } },
+      { name: '[Success] When: a time on the next day ; Should: give its weekday and not today', ms: NOW + 26 * HOUR, offset: 0, expected: { time: '14:00', weekday: 4, isToday: false } },
+      { name: '[Success] When: an offset west of UTC ; Should: give the local time', ms: NOW, offset: 180, expected: { time: '09:00', weekday: 3, isToday: true } },
+      { name: '[Success] When: an offset west of UTC moves the time to the day before ; Should: give that weekday and not today', ms: NOW - 10 * HOUR, offset: 180, expected: { time: '23:00', weekday: 2, isToday: false } },
+    ]) {
+      expect(localOf(row.ms, NOW, () => row.offset), row.name).toEqual(row.expected)
     }
   })
 })

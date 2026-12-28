@@ -188,11 +188,13 @@ export const fit = (spans: readonly Span[], columns: number): Span[] => {
   return [...kept, { ...last, text: `${last?.text ?? ''}…` }]
 }
 
-const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
+/** The text followed by spaces up to `to` columns; a longer text stays whole. */
+export const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
 type Column = { label: string; used: string; pace: string; level: string; color: Color; out: string; isBurst: boolean }
 
-const signed = (pace: number): string => `${pace > 0 ? '+' : ''}${pace}%`
+/** A percent with its sign: `+` above zero, `-` below, none at zero. */
+export const signed = (pace: number): string => `${pace > 0 ? '+' : ''}${pace}%`
 
 const outText = (out: number | null): string => (out === null ? '·' : duration(out))
 

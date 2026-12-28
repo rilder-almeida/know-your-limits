@@ -10,24 +10,26 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 
 const two = (value: number): string => String(value).padStart(2, '0')
 
-const dated = (ms: number, now: number, offset: (ms: number) => number): { time: string; isToday: boolean } => {
-  const local = (at: number): Date => new Date(at - offset(at) * 60_000)
+/** A time on the local clock: its `HH:MM`, its weekday (0 for Sunday) and whether it falls on the same local day as `now`; the offset is minutes from UTC as `Date.getTimezoneOffset` gives it. */
+export const localOf = (ms: number, now: number, offset: (ms: number) => number): { time: string; weekday: number; isToday: boolean } => {
+  const local = (at: number): Date => new Date(at - offset(at) * MIN)
   const date = local(ms)
-  const today = local(now)
-  const time = `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`
-  const isToday = date.toISOString().slice(0, 10) === today.toISOString().slice(0, 10)
 
-  return { time: isToday ? time : `${WEEKDAYS[date.getUTCDay()]} at ${time}`, isToday }
+  return {
+    time: `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`,
+    weekday: date.getUTCDay(),
+    isToday: date.toISOString().slice(0, 10) === local(now).toISOString().slice(0, 10),
+  }
 }
 
 /** The local clock text of a time: `HH:MM` today, else the weekday and `HH:MM`; the offset is minutes from UTC as `Date.getTimezoneOffset` gives it. */
-export const clockAt = (ms: number, now: number, offset: (ms: number) => number): string => dated(ms, now, offset).time
+export const clockAt = (ms: number, now: number, offset: (ms: number) => number): string => {
+  const { time, weekday, isToday } = localOf(ms, now, offset)
 
-const when = ({ now, offset }: Readings, ms: number): string => {
-  const { time, isToday } = dated(ms, now, offset)
-
-  return `${isToday ? 'at' : 'on'} ${time}`
+  return isToday ? time : `${WEEKDAYS[weekday]} at ${time}`
 }
+
+const when = ({ now, offset }: Readings, ms: number): string => `${localOf(ms, now, offset).isToday ? 'at' : 'on'} ${clockAt(ms, now, offset)}`
 
 const perHour = (rate: number): string => {
   const value = rate * HOUR

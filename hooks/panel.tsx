@@ -2,12 +2,12 @@ import type { Color, RenderPropsOf, SessionContextBreakdown } from 'claude-code'
 
 import type { LevelName } from '../types'
 import { boundOf, deadlineOf, idleOf, isWarm, newestFirst, thousands } from './agents'
-import { COLORS, fit, plain, readingsOf, width } from './band'
+import { COLORS, fit, pad, plain, readingsOf, signed, width } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import type { Ladders } from './config'
 import { duration } from './forecast'
 import { timingOf } from './levels'
-import { summary } from './summary'
+import { localOf, summary } from './summary'
 
 /** What the panel draws from: the band's input, the `fresh` figure, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
 export type PanelInput = {
@@ -28,17 +28,11 @@ const WIDE = 65
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
-const two = (value: number): string => String(value).padStart(2, '0')
-
 const clock = (ms: number, { now, offset }: Readings): string => {
-  const local = (at: number): Date => new Date(at - offset(at) * MIN)
-  const date = local(ms)
-  const time = `${two(date.getUTCHours())}:${two(date.getUTCMinutes())}`
+  const { time, weekday, isToday } = localOf(ms, now, offset)
 
-  return date.toISOString().slice(0, 10) === local(now).toISOString().slice(0, 10) ? time : `${WEEKDAYS[date.getUTCDay()]} ${time}`
+  return isToday ? time : `${WEEKDAYS[weekday]} ${time}`
 }
-
-const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
 const fact = (label: string, value: Span): Span[] => [{ text: pad(label, LABEL), color: 'subtle' }, value]
 
@@ -73,12 +67,10 @@ export const bar = (cells: number, parts: { used: number; atReset: number | null
   return merged(all)
 }
 
-const signed = (value: number): string => `${value > 0 ? '+' : ''}${value}%`
-
 const gone = (one: WindowReading, elapsed: number): string => {
   const minutes = Math.floor(elapsed / MIN)
 
-  return one.label === '5h' ? `${Math.floor(minutes / 60)}h${two(minutes % 60)} of 5h` : `day ${Math.floor(elapsed / DAY) + 1} of 7`
+  return one.label === '5h' ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')} of 5h` : `day ${Math.floor(elapsed / DAY) + 1} of 7`
 }
 
 const levelOf = (one: WindowReading, readings: Readings): Span => {
