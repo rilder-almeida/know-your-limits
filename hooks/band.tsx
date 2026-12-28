@@ -72,13 +72,14 @@ const windowReading = (band: BandInput, limit: Limit): WindowReading => {
   const projection = projectionOf(limit, now, history, rate, config.tuning)
   const value = paceOf(limit, now, projection, config.tuning.warmup, Math.max(...config.pace.map(level => level.at)))
   const timing = timingOf(limit, now)
+  const warmLeft = timing === null ? 0 : timing.length * config.tuning.warmup - timing.elapsed
 
   return {
     limit,
     label: known?.label ?? limit.kind,
     isKnown: known !== undefined,
     isReset: reset <= now,
-    warmsUntil: timing !== null && timing.elapsed < timing.length * config.tuning.warmup ? now + timing.length * config.tuning.warmup - timing.elapsed : null,
+    warmsUntil: warmLeft > 0 ? now + warmLeft : null,
     projection,
     pace:
       value === null
