@@ -70,7 +70,8 @@ export const boundOf = (deadline: number | null, now: number): string | null => 
   return warm === null ? null : `<${Math.floor((warm - now) / MINUTE) + 1}m`
 }
 
-const newestFirst = (all: Implementers): Implementer[] =>
+/** The recorded implementers, most recently reported first. */
+export const newestFirst = (all: Implementers): Implementer[] =>
   Object.values(all)
     .filter((one): one is Implementer => one !== undefined)
     .sort((a, b) => b.reportedAt - a.reportedAt)

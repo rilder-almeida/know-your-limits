@@ -133,7 +133,8 @@ const LEFT = 26
 const LABEL = 11
 const COLUMN = 17
 
-const COLORS: Record<LevelName | 'ok', Color> = {
+/** The color each level draws in; `ok` draws in `inactive`. */
+export const COLORS: Record<LevelName | 'ok', Color> = {
   ok: 'inactive',
   warm: 'warning',
   hot: 'claude',
