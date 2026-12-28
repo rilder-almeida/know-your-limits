@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, AgentReportInput, AgentReportResult, Args, Hook, On, PluginOptions, RenderSurface, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
-import type { Engine } from 'claude-code/testing'
+import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
+import type { Engine, Mounted } from 'claude-code/testing'
 
 import { parseShared, pathsOf } from './state'
 import type { SessionEntry, Shared } from './state'
@@ -78,6 +78,9 @@ type Simulated =
   | 'tool.call'
   | 'agent.list'
   | 'agent.report'
+  | 'ui.open'
+  | 'ui.close'
+  | 'ui.panes'
 
 type Overrides = { [E in Simulated]?: Hook<E> }
 
@@ -94,6 +97,8 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   const last: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'> = { context: { window: 1_000_000 }, rateLimits: [] }
   const root = pathsOf({ configDir: env.CLAUDE_CONFIG_DIR, home: env.HOME, userProfile: env.USERPROFILE })?.root
   const disk = diskOf(files)
+  const opens: PaneOpenArgs[] = []
+  const closes: PaneCloseInput[] = []
 
   if (root !== undefined) {
     putFile(files, `${root}/sessions/4242.json`, JSON.stringify({ pid: 4242, sessionId: 'sess-1', procStart: '98765', startedAt: NOW - HOUR }))
@@ -151,9 +156,20 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   on('tool.call', over['tool.call'] ?? (() => ({ result: {} })))
   on('agent.list', over['agent.list'] ?? (() => ({ value: [] })))
   on('agent.report', over['agent.report'] ?? ((_, e) => ({ text: e.text })))
+  on('ui.open', ($, e, next) => {
+    opens.push(e)
+
+    return (over['ui.open'] ?? (() => ({ value: { isPlaced: true as const } })))($, e, next)
+  })
+  on('ui.close', ($, e, next) => {
+    closes.push(e)
+
+    return (over['ui.close'] ?? (() => ({ value: undefined })))($, e, next)
+  })
+  on('ui.panes', over['ui.panes'] ?? (() => ({ value: [] })))
   await $.session.start(world.start ?? { cwd: '/', surface: 'terminal', isInteractive: true })
 
-  return { clock, logs, files, store }
+  return { clock, logs, files, store, opens, closes }
 }
 
 const about = (logs: readonly string[], subjects: readonly string[]): string[] =>
@@ -162,6 +178,8 @@ const about = (logs: readonly string[], subjects: readonly string[]): string[] =
 const usage =
   (percent: number | undefined, rateLimits: SessionRateLimit[]): Hook<'session.usage'> =>
   () => ({ value: { startedAt: NOW, context: { window: 1_000_000, percent }, rateLimits } })
+
+const UNPLACED: Hook<'ui.open'> = () => ({ value: { isPlaced: false, reason: 'no-surface' } })
 
 const run = ($: Engine) =>
   $.command.run({
@@ -172,7 +190,7 @@ const run = ($: Engine) =>
   })
 
 test('the command reports context, windows and pace', async ($, on) => {
-  await simulate($, on, {
+  await simulate($, on, { 'ui.open': UNPLACED,
     'session.usage': usage(67, [
       { kind: 'five_hour', percentUsed: 30, resetsAt: resetIn(2.5 * HOUR) },
       { kind: 'seven_day', percentUsed: 40, resetsAt: resetIn(84 * HOUR) },
@@ -193,7 +211,7 @@ test('the command reports context, windows and pace', async ($, on) => {
 })
 
 test('the command says why pace is missing', async ($, on) => {
-  await simulate($, on, { 'session.usage': usage(10, []) })
+  await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': usage(10, []) })
 
   const { text } = await run($)
 
@@ -232,7 +250,7 @@ const harness = async ($: Engine, on: On, over: Overrides = {}, world: World = {
 
     return <Text>engine</Text>
   })
-  const { logs } = await simulate(
+  const { logs, opens, closes, store } = await simulate(
     $,
     on,
     {
@@ -249,7 +267,7 @@ const harness = async ($: Engine, on: On, over: Overrides = {}, world: World = {
   const measure = (percent: number | undefined, rateLimits: SessionRateLimit[] = []) =>
     $.session.measure({ context: { window: 1_000_000, percent }, rateLimits, changed: ['context'] })
 
-  return { toasts, contexts, logs, measure }
+  return { toasts, contexts, logs, measure, opens, closes, store }
 }
 
 const WARM_50 = 'headroom: context warm 50%: consider a fresh session at the next natural stop point'
@@ -555,36 +573,381 @@ test('[Success] When: the band is narrower than the compact row ; Should: cut th
   await band.unmount()
 })
 
-test('the details button toggles the full view', async ($, on) => {
-  const { measure } = await harness($, on)
+const PANE = {
+  plugin: 'headroom',
+  component: 'Pane',
+  requestId: 'headroom',
+  props: {
+    title: 'headroom',
+    isFocused: true,
+    bodyColumns: 80,
+    placement: 'inline',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
 
-  await measure(10)
-  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect((await band.find({ key: 'details' }))?.props.label).toBe('[+]')
+const OPEN_ARGS = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true }
 
-  await band.press({ key: 'details' })
+const usedRow = (id: ContextCategory['id'], tokens: number): ContextCategory => ({ id, name: id ?? 'other', tokens, color: 'inactive', isDeferred: false, kind: 'used' })
 
-  expect(await band.find({ type: 'Text', text: 'level  ok <45%' })).toBeDefined()
-  expect(await band.find({ type: 'Text', text: 'headroom' })).toBeDefined()
-  expect(await band.find({ type: 'Text', text: 'Context is ok at 10%.' })).toMatchObject({ props: { color: 'subtle' } })
-  expect((await band.find({ key: 'details' }))?.props.label).toBe('[-]')
+const PROBE: SessionContextBreakdown = {
+  categories: [
+    usedRow('system_prompt', 3145),
+    usedRow('system_tools', 10_997),
+    usedRow('memory_files', 49_332),
+    usedRow('messages', 6690),
+    { id: 'free_space', name: 'free_space', tokens: 800_000, color: 'inactive', isDeferred: false, kind: 'free' },
+  ],
+  totalTokens: 70_164,
+  maxTokens: 1_000_000,
+  rawMaxTokens: 1_000_000,
+  autocompactSource: 'model-default',
+  percentage: 7,
+  gridRows: [],
+  model: 'claude-opus-5-5',
+  memoryFiles: [],
+  mcpTools: [],
+  agents: [],
+  isAutoCompactEnabled: true,
+  apiUsage: null,
+}
 
-  await band.press({ key: 'details' })
+const REPORT_10 = 'context  10%  ok <45%\nno rate-limit windows (no subscription)\n\nContext is ok at 10%.'
 
-  expect(await band.find({ type: 'Text', text: 'level  ok <45%' })).toBeUndefined()
-  expect(await band.find({ type: 'Text', text: 'headroom' })).toBeUndefined()
-  expect((await band.find({ key: 'details' }))?.props.label).toBe('[+]')
-  await band.unmount()
-})
+const labelOf = async (ui: Pick<Mounted, 'find'>, key: string): Promise<unknown> => (await ui.find({ key }))?.props.label
 
-test('a stored toggle opens the full view', async ($, on) => {
-  const { measure } = await harness($, on, {}, { stored: { details: true } })
+describe('the panel', () => {
+  test('[Success] When: [+] is pressed ; Should: open the pane with focus and read [-]', async ($, on) => {
+    const { measure, opens } = await harness($, on)
 
-  await measure(10)
-  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-  expect(await band.find({ type: 'Text', text: 'now    10%' })).toBeDefined()
-  await band.unmount()
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.press({ key: 'panel' })
+
+    expect(await labelOf(band, 'panel')).toBe('[-]')
+    expect(opens).toEqual([OPEN_ARGS])
+    await band.unmount()
+  })
+
+  test('[Success] When: [-] is pressed ; Should: close the pane and read [+]', async ($, on) => {
+    const { measure, closes } = await harness($, on)
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.press({ key: 'panel' })
+    await band.press({ key: 'panel' })
+
+    expect(closes).toEqual([{ id: 'headroom', origin: { kind: 'plugin' } }])
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.unmount()
+  })
+
+  test('[Success] When: the pane is closed and [+] is pressed again ; Should: open it again and read [-]', async ($, on) => {
+    const { measure, opens } = await harness($, on)
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.press({ key: 'panel' })
+    await band.press({ key: 'panel' })
+    const closed = await labelOf(band, 'panel')
+
+    await band.press({ key: 'panel' })
+
+    expect([closed, await labelOf(band, 'panel'), opens.length]).toEqual(['[+]', '[-]', 2])
+    await band.unmount()
+  })
+
+  test('[Fail] When: the close of [-] is refused ; Should: log it and keep [-]', async ($, on) => {
+    const { measure, logs } = await harness($, on, { 'ui.close': () => ({ deny: 'held' }) })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.press({ key: 'panel' })
+    await band.press({ key: 'panel' })
+
+    expect(await labelOf(band, 'panel')).toBe('[-]')
+    expect(about(logs, ['headroom: the panel'])).toEqual(['headroom: the panel could not close: HooksError: headroom: $.ui.close: held'])
+    await band.unmount()
+  })
+
+  test('[Fail] When: the open of [+] is refused ; Should: log it and keep [+]', async ($, on) => {
+    const { measure, logs } = await harness($, on, { 'ui.open': () => ({ deny: 'no seat' }) })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.press({ key: 'panel' })
+
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(about(logs, ['headroom: the panel'])).toEqual(['headroom: the panel could not open: HooksError: headroom: $.ui.open: no seat'])
+    await band.unmount()
+  })
+
+  test('[Success] When: the mod starts again ; Should: read the button from the open panes', async ($, on) => {
+    const world: { panes: ReturnType<Hook<'ui.panes'>> } = { panes: { value: [] } }
+    const { measure, logs } = await harness($, on, { 'ui.panes': () => world.panes })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    for (const row of [
+      {
+        name: '[Success] When: the mod reloads while the pane is open ; Should: read [-]',
+        panes: { value: [{ id: 'headroom', title: 'headroom', isShown: true, isFocused: false, isPlaced: true }] },
+        label: '[-]',
+        logs: [],
+      },
+      {
+        name: '[Success] When: the mod reloads while the pane is open but not placed ; Should: read [-]',
+        panes: { value: [{ id: 'headroom', title: 'headroom', isShown: false, isFocused: false, isPlaced: false }] },
+        label: '[-]',
+        logs: [],
+      },
+      {
+        name: '[Success] When: the mod reloads with only another pane open ; Should: read [+]',
+        panes: { value: [{ id: 'other', title: 'other', isShown: true, isFocused: false, isPlaced: true }] },
+        label: '[+]',
+        logs: [],
+      },
+      {
+        name: '[Fail] When: the open panes cannot be read at a reload ; Should: log it and read [+]',
+        panes: { deny: 'panes down' },
+        label: '[+]',
+        logs: ['headroom: the open panes could not be read: HooksError: headroom: $.ui.panes: panes down'],
+      },
+    ] satisfies { name: string; panes: ReturnType<Hook<'ui.panes'>>; label: string; logs: string[] }[]) {
+      world.panes = { value: [{ id: 'headroom', title: 'headroom', isShown: true, isFocused: false, isPlaced: true }] }
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+      const seen = logs.length
+
+      world.panes = row.panes
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+      expect(await labelOf(band, 'panel'), row.name).toBe(row.label)
+      expect(about(logs.slice(seen), ['headroom: the open panes']), row.name).toEqual(row.logs)
+    }
+
+    await band.unmount()
+  })
+
+  test('[Success] When: /headroom runs ; Should: open the pane and answer by where it sits', async ($, on) => {
+    const world: { open: ReturnType<Hook<'ui.open'>> } = { open: { value: { isPlaced: true } } }
+    const { measure, logs, opens } = await harness($, on, { 'ui.open': () => world.open })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    for (const row of [
+      {
+        name: '[Success] When: the pane is placed ; Should: answer nothing and log nothing',
+        open: { value: { isPlaced: true } },
+        result: {},
+        label: '[-]',
+        logs: [],
+      },
+      {
+        name: '[Success] When: the pane is open but not placed ; Should: answer the report',
+        open: { value: { isPlaced: false, reason: 'no-surface' } },
+        result: { text: REPORT_10, isTextDisplayOnly: true },
+        label: '[-]',
+        logs: [],
+      },
+      {
+        name: '[Fail] When: the open is refused ; Should: answer the report and log it',
+        open: { deny: 'no seat' },
+        result: { text: REPORT_10, isTextDisplayOnly: true },
+        label: '[+]',
+        logs: ['headroom: the panel could not open: HooksError: headroom: $.ui.open: no seat'],
+      },
+    ] satisfies { name: string; open: ReturnType<Hook<'ui.open'>>; result: Awaited<ReturnType<typeof run>>; label: string; logs: string[] }[]) {
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+      const seen = { logs: logs.length, opens: opens.length }
+
+      world.open = row.open
+
+      expect(await run($), row.name).toEqual(row.result)
+      expect(opens.slice(seen.opens), row.name).toEqual([OPEN_ARGS])
+      expect(await labelOf(band, 'panel'), row.name).toBe(row.label)
+      expect(about(logs.slice(seen.logs), ['headroom: the panel']), row.name).toEqual(row.logs)
+    }
+
+    await band.unmount()
+  })
+
+  test('[Success] When: s and h are pressed ; Should: open both sections and store them', async ($, on) => {
+    const { measure, store } = await harness($, on)
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary [s]', '▸ help [h]'])
+    await pane.press({ key: 'summary' })
+    await pane.press({ key: 'help' })
+    const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text)
+
+    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▾ summary [s]', '▾ help [h]'])
+    expect([store.summary, store.help]).toEqual([true, true])
+    expect(texts[0]).toBe('headroom')
+    expect(texts.indexOf('help                       [h]')).toBeLessThan(texts.indexOf('this session'))
+    expect(texts.indexOf('this session')).toBeLessThan(texts.indexOf('Context is ok at 10%.'))
+    expect(texts.indexOf('help                       [h]')).toBeGreaterThan(0)
+    await pane.unmount()
+  })
+
+  test('[Success] When: a section is pressed twice ; Should: close it and store false', async ($, on) => {
+    const { measure, store } = await harness($, on)
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    expect(await labelOf(pane, 'summary')).toBe('▸ summary [s]')
+    await pane.press({ key: 'summary' })
+    await pane.press({ key: 'summary' })
+
+    expect([await labelOf(pane, 'summary'), store.summary]).toEqual(['▸ summary [s]', false])
+    expect(await pane.find({ type: 'Text', text: 'Context is ok at 10%.' })).toBeUndefined()
+    await pane.unmount()
+  })
+
+  test('[Fail] When: the section store write fails ; Should: log it and keep the section open', async ($, on) => {
+    const { measure, logs } = await harness($, on, { 'store.set': (_, e) => (e.key === 'summary' || e.key === 'help' ? { deny: 'disk full' } : { value: undefined }) })
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary [s]', '▸ help [h]'])
+
+    for (const row of [
+      { name: '[Fail] When: the summary cannot be stored ; Should: log it and keep the summary open', key: 'summary', label: '▾ summary [s]', log: 'headroom: the summary section could not be stored: HooksError: headroom: $.store.set: disk full' },
+      { name: '[Fail] When: the help cannot be stored ; Should: log it and keep the help open', key: 'help', label: '▾ help [h]', log: 'headroom: the help section could not be stored: HooksError: headroom: $.store.set: disk full' },
+    ]) {
+      const seen = logs.length
+
+      await pane.press({ key: row.key })
+
+      expect(await labelOf(pane, row.key), row.name).toBe(row.label)
+      expect(about(logs.slice(seen), ['headroom: the']), row.name).toEqual([row.log])
+    }
+
+    await pane.unmount()
+  })
+
+  test('[Success] When: the sections are loaded at session start ; Should: open the stored ones', async ($, on) => {
+    const world: { stored: Record<string, unknown>; refused: string[] } = { stored: {}, refused: [] }
+    const { measure, logs } = await harness($, on, { 'store.get': (_, e) => (world.refused.includes(e.key) ? { deny: 'store down' } : { value: world.stored[e.key] }) })
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    for (const row of [
+      { name: '[Success] When: summary is stored open ; Should: open the summary only', stored: { summary: true }, refused: [], labels: ['▾ summary [s]', '▸ help [h]'], logs: [] },
+      {
+        name: '[Fail] When: both reads fail ; Should: log each and keep both as they were',
+        stored: { help: true },
+        refused: ['summary', 'help'],
+        labels: ['▾ summary [s]', '▸ help [h]'],
+        logs: ['headroom: the summary section could not be read: HooksError: headroom: $.store.get: store down', 'headroom: the help section could not be read: HooksError: headroom: $.store.get: store down'],
+      },
+      { name: '[Success] When: help is stored open ; Should: open the help only', stored: { help: true }, refused: [], labels: ['▸ summary [s]', '▾ help [h]'], logs: [] },
+      { name: '[Success] When: nothing is stored ; Should: close both', stored: {}, refused: [], labels: ['▸ summary [s]', '▸ help [h]'], logs: [] },
+    ] satisfies { name: string; stored: Record<string, unknown>; refused: string[]; labels: string[]; logs: string[] }[]) {
+      const seen = logs.length
+
+      world.stored = row.stored
+      world.refused = row.refused
+      await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+
+      expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')], row.name).toEqual(row.labels)
+      expect(about(logs.slice(seen), ['headroom: the summary', 'headroom: the help']), row.name).toEqual(row.logs)
+    }
+
+    await pane.unmount()
+  })
+
+  test('[Success] When: the pane draws ; Should: carry truncate-end on every Text but the summary', async ($, on) => {
+    const { measure } = await harness($, on, {}, { stored: { summary: true, help: true } })
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const texts = await pane.findAll({ type: 'Text' })
+
+    expect(texts.filter(one => one.text === 'Context is ok at 10%.').map(one => one.props.wrap)).toEqual(['wrap'])
+    expect(texts.filter(one => one.text !== 'Context is ok at 10%.' && one.props.wrap !== 'truncate-end').map(one => one.text)).toEqual([])
+    expect(texts.length).toBeGreaterThan(40)
+    await pane.unmount()
+  })
+
+  test('[Success] When: the pane draws a blank row ; Should: draw it as one space', async ($, on) => {
+    const { measure } = await harness($, on, {}, { stored: { help: true } })
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text)
+
+    expect([texts.includes(' '), texts.includes('')]).toEqual([true, false])
+    await pane.unmount()
+  })
+
+  test('[Success] When: the pane reads the breakdown ; Should: draw where a fresh session starts', async ($, on) => {
+    const world: { usage: ReturnType<Hook<'session.usage'>> } = { usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } }
+    const { logs } = await harness($, on, { 'session.usage': (_, e) => (e.breakdown === undefined ? { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } : world.usage) })
+
+    for (const row of [
+      {
+        name: '[Success] When: the breakdown is read ; Should: draw its fresh figure',
+        usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10, breakdown: PROBE }, rateLimits: [] } },
+        fresh: 'fresh     starts at 6% (63k)',
+        logs: [],
+      },
+      {
+        name: '[Success] When: the breakdown is absent ; Should: draw n/a and log nothing',
+        usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } },
+        fresh: 'fresh     n/a',
+        logs: [],
+      },
+      {
+        name: '[Fail] When: the breakdown read fails ; Should: draw n/a and log it',
+        usage: { deny: 'breakdown down' },
+        fresh: 'fresh     n/a',
+        logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
+      },
+    ] satisfies { name: string; usage: ReturnType<Hook<'session.usage'>>; fresh: string; logs: string[] }[]) {
+      const seen = logs.length
+
+      world.usage = row.usage
+      const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+      expect((await pane.find({ type: 'Text', text: /^fresh/ }))?.text.trimEnd(), row.name).toBe(row.fresh)
+      expect(about(logs.slice(seen), ['headroom: the context breakdown']), row.name).toEqual(row.logs)
+      await pane.unmount()
+    }
+  })
+
+  test('[Success] When: the band draws ; Should: draw only the compact row', async ($, on) => {
+    const { measure } = await harness($, on)
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[+]')
+    await band.press({ key: 'panel' })
+
+    expect(await band.find({ type: 'Text', text: /^level/ })).toBeUndefined()
+    expect(await band.find({ type: 'Text', text: 'headroom' })).toBeUndefined()
+    expect(await band.find({ type: 'Text', text: 'Context is ok at 10%.' })).toBeUndefined()
+    expect(await band.find({ type: 'Text', text: '●○○○' })).toBeDefined()
+    await band.unmount()
+  })
 })
 
 test('the band yields to a survey', async ($, on) => {
@@ -1147,7 +1510,7 @@ test('levels stored under the old names are dropped', async ($, on) => {
 })
 
 test('the command marks a window that reset since the last reading', async ($, on) => {
-  await simulate($, on, { 'session.usage': usage(20, [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(-60_000) }]) })
+  await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': usage(20, [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(-60_000) }]) })
 
   const { text } = await run($)
 
@@ -1156,7 +1519,7 @@ test('the command marks a window that reset since the last reading', async ($, o
 })
 
 test('the command labels a young window by its length', async ($, on) => {
-  await simulate($, on, { 'session.usage': usage(20, [{ kind: 'five_hour', percentUsed: 3, resetsAt: resetIn(4.8 * HOUR) }]) })
+  await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': usage(20, [{ kind: 'five_hour', percentUsed: 3, resetsAt: resetIn(4.8 * HOUR) }]) })
 
   const { text } = await run($)
 
@@ -1397,7 +1760,7 @@ test('another end keeps the timer', async ($, on) => {
 
 test('[Success] When: an old forecast value sits in the store ; Should: leave it unread and log nothing', async ($, on) => {
   const old: { value: unknown } = { value: undefined }
-  const { logs } = await simulate($, on, {
+  const { logs } = await simulate($, on, { 'ui.open': UNPLACED,
     'session.usage': usage(10, [{ kind: 'five_hour', percentUsed: 81, resetsAt: resetIn(2.5 * HOUR) }]),
     'store.get': (_, e) => ({ value: e.key === 'forecast' ? old.value : undefined }),
   })
@@ -1585,7 +1948,7 @@ test('[Success] When: one reading throws while two more wait ; Should: run the n
 })
 
 test('[Success] When: a stored margin holds the 7d level at a restart ; Should: keep it warm', async ($, on) => {
-  await simulate($, on, { 'session.usage': usage(10, [{ kind: 'seven_day', percentUsed: 54, resetsAt: resetIn(84 * HOUR) }]) }, { stored: { burst: { latches: {}, held: { seven_day: 'warm' } } } })
+  await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': usage(10, [{ kind: 'seven_day', percentUsed: 54, resetsAt: resetIn(84 * HOUR) }]) }, { stored: { burst: { latches: {}, held: { seven_day: 'warm' } } } })
 
   const { text } = await run($)
 
@@ -1593,7 +1956,7 @@ test('[Success] When: a stored margin holds the 7d level at a restart ; Should: 
 })
 
 test('[Success] When: no margin is stored at a restart ; Should: drop the 7d level to ok', async ($, on) => {
-  await simulate($, on, { 'session.usage': usage(10, [{ kind: 'seven_day', percentUsed: 54, resetsAt: resetIn(84 * HOUR) }]) }, { stored: { burst: { latches: {}, held: {} } } })
+  await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': usage(10, [{ kind: 'seven_day', percentUsed: 54, resetsAt: resetIn(84 * HOUR) }]) }, { stored: { burst: { latches: {}, held: {} } } })
 
   const { text } = await run($)
 
@@ -2848,7 +3211,7 @@ describe('[Fail] When: the main session write is refused ; Should: log it and an
 test('[Success] When: the command reports an odd window ; Should: print its current line', async ($, on) => {
   const shown: { limit: SessionRateLimit | undefined } = { limit: undefined }
 
-  await simulate($, on, {
+  await simulate($, on, { 'ui.open': UNPLACED,
     'session.usage': () => ({
       value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: shown.limit ? [shown.limit] : [] },
     }),
@@ -2874,7 +3237,7 @@ test('[Success] When: the command reports an odd window ; Should: print its curr
 })
 
 test('[Success] When: the command reports no context figure and no windows ; Should: print only the two bare lines', async ($, on) => {
-  await simulate($, on, { 'session.usage': usage(undefined, []) })
+  await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': usage(undefined, []) })
 
   const { text } = await run($)
 
@@ -2958,6 +3321,7 @@ type Sharing = {
   env?: Record<string, string>
   hookEnv?: Record<string, string>
   manifest?: string
+  over?: Overrides
 }
 
 const aliveAtOf = (text: string | undefined): string | undefined => {
@@ -3058,6 +3422,7 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
           ? { deny: 'usage down' }
           : { value: { startedAt: live.startedAt, context: { window: 1_000_000, tokens: 300_000, percent: live.percent }, rateLimits: live.limits, promptCache: live.promptCache } }
       },
+      ...extra.over,
     },
     { files, stored: extra.stored, env: extra.env ?? { CLAUDE_CONFIG_DIR: CFG } },
   )
@@ -4119,7 +4484,7 @@ test('[Success] When: the first measure finds four 5h windows of final 17 in the
   const files: Files = {}
 
   seedHistory(files)
-  const { measure, live, logs } = await sharing($, on, files)
+  const { measure, live, logs } = await sharing($, on, files, { over: { 'ui.open': UNPLACED } })
 
   live.limits = [CASE_1]
   await measure(30, [CASE_1])
@@ -4204,7 +4569,7 @@ test('[Fail] When: the history read of state.json is refused ; Should: project f
   const files: Files = {}
 
   seedHistory(files)
-  const { measure, live, logs } = await sharing($, on, files)
+  const { measure, live, logs } = await sharing($, on, files, { over: { 'ui.open': UNPLACED } })
 
   live.limits = [CASE_1]
   live.refusedOnce = [STATE_FILE]
@@ -4233,7 +4598,7 @@ test('[Fail] When: a history read is refused while no write lands ; Should: read
   const files: Files = {}
 
   seedHistory(files)
-  const { measure, live, logs } = await sharing($, on, files, { refuseWrites: true })
+  const { measure, live, logs } = await sharing($, on, files, { refuseWrites: true, over: { 'ui.open': UNPLACED } })
 
   live.limits = [CASE_1]
   live.refusedOnce = [STATE_FILE]
@@ -4257,7 +4622,7 @@ test('[Fail] When: a measure at 70% used with 2h30 left reads four 5h windows of
   const files: Files = {}
 
   seedHistory(files)
-  const { measure, live, logs } = await sharing($, on, files, { refuseWrites: true })
+  const { measure, live, logs } = await sharing($, on, files, { refuseWrites: true, over: { 'ui.open': UNPLACED } })
 
   live.limits = [SEVENTY]
   await measure(30, [SEVENTY])
@@ -4280,7 +4645,7 @@ test('[Success] When: a reload finds a history in $.state, another in state.json
 
     return got
   })
-  const { live, measure, logs } = await sharing($, on, files, { refuseWrites: true })
+  const { live, measure, logs } = await sharing($, on, files, { refuseWrites: true, over: { 'ui.open': UNPLACED } })
 
   live.limits = [SEVENTY]
   await measure(30, [SEVENTY])
@@ -4303,7 +4668,7 @@ test('[Success] When: a reload finds a history in $.state, an unparsable state.j
 
     return got
   })
-  const { live, measure, logs } = await sharing($, on, files, { refuseWrites: true })
+  const { live, measure, logs } = await sharing($, on, files, { refuseWrites: true, over: { 'ui.open': UNPLACED } })
 
   live.limits = [SEVENTY]
   await measure(30, [SEVENTY])
@@ -4327,7 +4692,7 @@ test('[Success] When: the heartbeat lands several times with an unchanged histor
 
     return <Text>engine</Text>
   })
-  const { measure, live, clock, counted, logs } = await sharing($, on, files)
+  const { measure, live, clock, counted, logs } = await sharing($, on, files, { over: { 'ui.open': UNPLACED } })
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
   live.limits = [SEVENTY]
@@ -4352,7 +4717,7 @@ test('[Success] When: /headroom is asked while the first measure of a process is
   const files: Files = {}
 
   seedHistory(files)
-  const { measure, live, logs } = await sharing($, on, files)
+  const { measure, live, logs } = await sharing($, on, files, { over: { 'ui.open': UNPLACED } })
 
   live.limits = [SEVENTY]
   const [, { text }] = await Promise.all([measure(30, [SEVENTY]), run($)])
@@ -4382,7 +4747,7 @@ test('[Fail] When: a write is refused and the next measure has the same reading 
 
 test('[Success] When: the session ends after another session added history ; Should: take the history its last write read', async ($, on) => {
   const files: Files = {}
-  const { measure, end, live, logs } = await sharing($, on, files)
+  const { measure, end, live, logs } = await sharing($, on, files, { over: { 'ui.open': UNPLACED } })
 
   live.limits = [CASE_1]
   await measure(30, [CASE_1])

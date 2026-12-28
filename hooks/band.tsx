@@ -1,7 +1,7 @@
 import type { Color } from 'claude-code'
 
 import type { Held, HistoryEntry, Implementers, Latches, LevelName, MainSession, Reading, Samples } from '../types'
-import { agentRows, boundOf, deadlineOf, idleOf, isWarm, newestIdle } from './agents'
+import { boundOf, deadlineOf, idleOf, isWarm, newestIdle } from './agents'
 import type { Ladders } from './config'
 import { contextRise, lookbackOf, usageRate } from './burst'
 import { duration, projectionOf } from './forecast'
@@ -131,10 +131,6 @@ export const readingsOf = (band: BandInput): Readings => ({
   windows: [...(band.reading?.rateLimits ?? [])].sort((a, b) => rankOf(a.kind) - rankOf(b.kind)).map(limit => windowReading(band, limit)),
 })
 
-const LEFT = 26
-const LABEL = 11
-const COLUMN = 17
-
 /** The color each level draws in; `ok` draws in `inactive`. */
 export const COLORS: Record<LevelName | 'ok', Color> = {
   ok: 'inactive',
@@ -191,36 +187,13 @@ export const fit = (spans: readonly Span[], columns: number): Span[] => {
 /** The text followed by spaces up to `to` columns; a longer text stays whole. */
 export const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
-type Column = { label: string; used: string; pace: string; level: string; color: Color; out: string; isBurst: boolean }
-
 const outText = (out: number | null): string => (out === null ? '·' : duration(out))
 
-const windows = (readings: Readings): Column[] =>
-  readings.windows
-    .filter(one => one.isKnown)
-    .map(one =>
-      one.isReset
-        ? { label: one.label, used: '--', pace: '--', level: 'reset', color: COLORS.ok, out: '·', isBurst: one.isBurst }
-        : {
-            label: one.label,
-            used: `${one.limit.percentUsed}%`,
-            pace: one.pace === null ? 'n/a' : signed(one.pace.value),
-            level: one.pace === null ? '·' : `${one.pace.level} ${one.pace.range}`,
-            color: COLORS[one.pace?.level ?? 'ok'],
-            out: outText(one.out),
-            isBurst: one.isBurst,
-          },
-    )
-
 const context = ({ figure, isBurst }: ContextReading) => ({
-  percent: figure?.percent,
   stage: figure?.stage ?? -1,
-  level: figure === null ? 'ok' : `${figure.level} ${figure.range}`,
   color: COLORS[figure?.level ?? 'ok'],
   isBurst,
 })
-
-const marked = (text: string, isBurst: boolean, symbol: string): string => (isBurst ? `${text} ${symbol}` : text)
 
 const arrowOf = (pace: Pace): string => `${pace.value < 0 ? '▼' : '▲'}${Math.abs(pace.value)}%${MARKS[pace.level]}`
 
@@ -252,12 +225,6 @@ const awaited = ({ main, now }: BandInput): Span | null => {
   return bound === null ? null : { text: `   ↵ ${bound}`, color: COLORS.ok }
 }
 
-const agents = (band: BandInput): Span[][] => {
-  const idle = idleOf(band.implementers)
-
-  return band.config.agentsNote && Object.keys(idle).length > 0 ? [[{ text: ' ' }], ...agentRows(idle, band.now)] : []
-}
-
 /** The always-visible row: context stage dots, pace per window with its level mark and its run-out time when it runs out before the reset, `--` for a window reset with no reading since, the time left on the main session's warm prompt cache while the session awaits the person, the time left on the newest idle implementer's warm cache with `!` once it grew past the context it began editing at and `+N` for the other warm idle implementers, then the burst symbol while any burst is on. */
 export const compact = (band: BandInput): Span[] => {
   const readings = readingsOf(band)
@@ -281,44 +248,6 @@ export const compact = (band: BandInput): Span[] => {
   }
 
   return spans
-}
-
-/** The toggled view: the context block, then one column per window, row labels on the left, then the idle implementers after a blank row. */
-export const full = (band: BandInput): Span[][] => {
-  const readings = readingsOf(band)
-  const ctx = context(readings.context)
-  const columns = windows(readings)
-  const block: Span[][] = [
-    [subtle('context')],
-    [subtle('now'.padEnd(7)), { text: ctx.percent === undefined ? 'n/a' : marked(`${ctx.percent}%`, ctx.isBurst, band.config.symbol) }],
-    [subtle('level'.padEnd(7)), { text: ctx.level, color: ctx.color }],
-  ]
-
-  if (columns.length === 0) {
-    return [...block, ...agents(band)]
-  }
-
-  const cells = (pick: (column: Column) => Span): Span[] =>
-    columns.map((column, i) => {
-      const cell = pick(column)
-
-      return i === columns.length - 1 ? cell : { ...cell, text: pad(cell.text, COLUMN) }
-    })
-  const grid: Span[][] = [
-    [subtle(''.padEnd(LABEL)), ...cells(column => subtle(column.label))],
-    [subtle('now'.padEnd(LABEL)), ...cells(column => ({ text: column.used }))],
-    [subtle('pace'.padEnd(LABEL)), ...cells(column => ({ text: marked(column.pace, column.isBurst, band.config.symbol), color: column.color }))],
-    [subtle('level'.padEnd(LABEL)), ...cells(column => ({ text: column.level, color: column.color }))],
-    [subtle('out'.padEnd(LABEL)), ...cells(column => ({ text: column.out }))],
-  ]
-
-  return [
-    ...grid.map((row, i) => {
-      const head = block[i] ?? []
-      return [...head, subtle(`${pad('', LEFT - width(plain(head)))}│ `), ...row]
-    }),
-    ...agents(band),
-  ]
 }
 
 const pct = (value: number): string => `${value}%`.padEnd(5)

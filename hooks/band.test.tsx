@@ -1,7 +1,7 @@
 import type { Color } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { compact, fit, full, plain, readingsOf, report } from './band'
+import { compact, fit, plain, readingsOf, report } from './band'
 import type { BandInput, Span } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
@@ -158,83 +158,6 @@ describe('compact', () => {
 
   test('[Success] When: there is no reading yet ; Should: draw four empty marks', () => {
     expect(plain(compact({ ...SOLO, reading: null }))).toBe('○○○○')
-  })
-})
-
-describe('full', () => {
-  test('[Success] When: the full view is drawn ; Should: give its rows', () => {
-    for (const row of [
-      {
-        name: '[Success] When: both windows are present ; Should: draw the context and both window columns',
-        band: WARM,
-        expected: [
-          'context                   │            5h               7d',
-          'now    52%                │ now        61%              44%',
-          'level  warm <65%          │ pace       +31%             +70%',
-          '                          │ level      warm <50%        hot <100%',
-          '                          │ out        1h44             2d 19h',
-        ],
-      },
-      {
-        name: '[Success] When: there is no subscription ; Should: draw the context block only',
-        band: SOLO,
-        expected: ['context', 'now    52%', 'level  warm <65%'],
-      },
-      {
-        name: '[Success] When: there is no context figure ; Should: draw n/a and the bare level',
-        band: input(undefined, []),
-        expected: ['context', 'now    n/a', 'level  ok'],
-      },
-      {
-        name: '[Success] When: a window is young ; Should: draw a dot for its level',
-        band: input(52, [{ kind: 'five_hour', percentUsed: 3, resetsAt: at(4.8 * HOUR) }]),
-        expected: [
-          'context                   │            5h',
-          'now    52%                │ now        3%',
-          'level  warm <65%          │ pace       n/a',
-          '                          │ level      ·',
-          '                          │ out        ·',
-        ],
-      },
-      {
-        name: '[Success] When: a window reset with no reading since ; Should: show -- for now and pace, reset for level and · for out',
-        band: input(52, [{ kind: 'five_hour', percentUsed: 61, resetsAt: at(-MIN) }]),
-        expected: [
-          'context                   │            5h',
-          'now    52%                │ now        --',
-          'level  warm <65%          │ pace       --',
-          '                          │ level      reset',
-          '                          │ out        ·',
-        ],
-      },
-    ] satisfies { name: string; band: BandInput; expected: string[] }[]) {
-      expect(full(row.band).map(plain), row.name).toEqual(row.expected)
-    }
-  })
-
-  test('[Success] When: the full view is drawn ; Should: put the separator in one column on every row', () => {
-    const columns = full(WARM).map(row => plain(row).indexOf('│'))
-
-    expect(new Set(columns).size).toBe(1)
-  })
-
-  test('[Success] When: the context level is warm ; Should: color the level cell with the level color', () => {
-    const level = full(WARM)[2]?.find(span => span.text.startsWith('warm'))
-
-    expect(level?.color).toBe('warning')
-  })
-
-  test('[Success] When: a burst is on ; Should: mark the cells that burst', () => {
-    expect(full(BURST).map(plain).slice(1, 3)).toEqual([
-      `now    52% ${FIRE}              │ now        61%              44%`,
-      `level  warm <65%          │ pace       +269% ${FIRE}          +70%`,
-    ])
-  })
-
-  test('[Success] When: a burst is on ; Should: keep the separator in one column on every row', () => {
-    const columns = full(BURST).map(row => [...plain(row)].indexOf('│'))
-
-    expect(new Set(columns).size).toBe(1)
   })
 })
 
@@ -502,75 +425,6 @@ describe('the main cache segment in the compact row', () => {
       expect(spans.find(span => span.text.includes('↵'))?.color, row.name).toBe(row.color)
       expect(spans.find(span => span.text.includes('⟲'))?.color, row.name).toBe(row.resume)
       expect(spans.find(span => span.text.includes(FIRE))?.color, row.name).toBe(row.burst)
-    }
-  })
-})
-
-const WARM_FULL = [
-  'context                   │            5h               7d',
-  'now    52%                │ now        61%              44%',
-  'level  warm <65%          │ pace       +31%             +70%',
-  '                          │ level      warm <50%        hot <100%',
-  '                          │ out        1h44             2d 19h',
-]
-
-const AGENTS_HEAD = 'agents          context   began at   cache'
-
-describe('the implementers block in the full view', () => {
-  test('[Success] When: implementers are recorded ; Should: end the full view with the block of idle ones', () => {
-    for (const row of [
-      {
-        name: '[Success] When: one warm and one cold idle implementer ; Should: end with a blank row and the block',
-        band: { ...WARM, implementers: { a: implementer('a', 'fix-r3', 192_000), b: implementer('b', 'impl-p2', -MIN, { context: 260_000, reportedAt: NOW - 2 * MIN }) } },
-        expected: [...WARM_FULL, ' ', AGENTS_HEAD, 'fix-r3          150k      165k       warm <4m', 'impl-p2         260k      165k       cold'],
-      },
-      {
-        name: '[Success] When: four idle implementers ; Should: list the three most recently reported',
-        band: {
-          ...WARM,
-          implementers: {
-            a: implementer('a', 'first', 192_000, { reportedAt: NOW - 4 * MIN }),
-            b: implementer('b', 'second', 192_000, { reportedAt: NOW - MIN }),
-            c: implementer('c', 'third', 192_000, { reportedAt: NOW - 3 * MIN }),
-            d: implementer('d', 'fourth', 192_000, { reportedAt: NOW - 2 * MIN }),
-          },
-        },
-        expected: [
-          ...WARM_FULL,
-          ' ',
-          AGENTS_HEAD,
-          'second          150k      165k       warm <4m',
-          'fourth          150k      165k       warm <4m',
-          'third           150k      165k       warm <4m',
-        ],
-      },
-      {
-        name: '[Success] When: one implementer works again and one is idle ; Should: list the idle one only',
-        band: { ...WARM, implementers: { a: implementer('a', 'busy', 192_000, { calledAt: NOW }), b: implementer('b', 'idle', 192_000, { reportedAt: NOW - 2 * MIN }) } },
-        expected: [...WARM_FULL, ' ', AGENTS_HEAD, 'idle            150k      165k       warm <4m'],
-      },
-      {
-        name: '[Success] When: the only implementer works again ; Should: draw the full view of today',
-        band: { ...WARM, implementers: { a: implementer('a', 'busy', 192_000, { calledAt: NOW }) } },
-        expected: WARM_FULL,
-      },
-      {
-        name: '[Success] When: no implementer is recorded ; Should: draw the full view of today',
-        band: WARM,
-        expected: WARM_FULL,
-      },
-      {
-        name: '[Success] When: agents_note is off ; Should: draw the full view of today',
-        band: { ...WARM, config: ladders({ agents_note: false }), implementers: { a: implementer('a', 'fix-r3', 192_000) } },
-        expected: WARM_FULL,
-      },
-      {
-        name: '[Success] When: no rate-limit window and an idle implementer ; Should: end the context block with the implementers block',
-        band: { ...SOLO, implementers: { a: implementer('a', 'fix-r3', 192_000) } },
-        expected: ['context', 'now    52%', 'level  warm <65%', ' ', AGENTS_HEAD, 'fix-r3          150k      165k       warm <4m'],
-      },
-    ] satisfies { name: string; band: BandInput; expected: string[] }[]) {
-      expect(full(row.band).map(plain), row.name).toEqual(row.expected)
     }
   })
 })

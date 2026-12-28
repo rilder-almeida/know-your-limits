@@ -1,15 +1,10 @@
 import type { AgentInfo, AgentRequest } from 'claude-code'
 
 import type { Implementer, Implementers } from '../types'
-import type { Span } from './band'
 
 const SHOWN = 3
 
 const MINUTE = 60_000
-
-const HEADER = ['agents', 'context', 'began at', 'cache']
-
-const WIDTHS = [16, 10, 11]
 
 /** The tools whose first call makes a subagent an implementer. */
 export const EDITS: readonly string[] = ['Edit', 'Write', 'NotebookEdit']
@@ -93,19 +88,3 @@ export const notesOf = (all: Implementers, now: number, at: (ms: number) => stri
     .slice(0, SHOWN)
     .map(one => noteOf(one, now, at))
     .join('\n')
-
-const cells = (texts: string[]): string[] => texts.map((text, i) => text.padEnd(WIDTHS[i] ?? 0))
-
-const cacheOf = (one: Implementer, now: number): string => {
-  const bound = boundOf(deadlineOf(one), now)
-
-  return bound === null ? 'cold' : `warm ${bound}`
-}
-
-/** The full-view rows: a header, then the three most recently reported implementers, warm or cold, newest first. */
-export const agentRows = (all: Implementers, now: number): Span[][] => [
-  cells(HEADER).map(text => ({ text, color: 'subtle' })),
-  ...newestFirst(all)
-    .slice(0, SHOWN)
-    .map(one => cells([one.label.slice(0, 15), thousands(one.context), thousands(one.began), cacheOf(one, now)]).map(text => ({ text }))),
-]
