@@ -37,7 +37,8 @@ export const refresh = (prev: Implementer, info: AgentInfo, now: number): Implem
 /** A token count in thousands, rounded: `150k`. */
 export const thousands = (tokens: number): string => `${Math.round(tokens / 1000)}k`
 
-const warmUntil = (deadline: number | null, now: number): number | null =>
+/** The cache deadline while it is still ahead of now, else null. */
+export const warmUntil = (deadline: number | null, now: number): number | null =>
   deadline !== null && deadline > now ? deadline : null
 
 /** Whether a cache deadline is still ahead of now. */

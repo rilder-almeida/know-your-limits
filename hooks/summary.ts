@@ -1,4 +1,4 @@
-import { thousands } from './agents'
+import { thousands, warmUntil } from './agents'
 import type { ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import { duration } from './forecast'
@@ -99,8 +99,10 @@ const cache = ({ main, now, offset }: Readings): string => {
   const { expiresAt, recacheTokens } = main.cache
   const rewrite = recacheTokens === null ? '' : `the next prompt writes ${thousands(recacheTokens)} to the cache again.`
 
-  if (main.cache.isWarm && expiresAt !== null && expiresAt > now) {
-    return `The session cache stays warm until ${clockAt(expiresAt, now, offset)}.${rewrite === '' ? '' : ` After that, ${rewrite}`}`
+  const warm = warmUntil(expiresAt, now)
+
+  if (main.cache.isWarm && warm !== null) {
+    return `The session cache stays warm until ${clockAt(warm, now, offset)}.${rewrite === '' ? '' : ` After that, ${rewrite}`}`
   }
 
   return rewrite === '' ? 'The session cache is cold.' : `The session cache is cold, so ${rewrite}`
