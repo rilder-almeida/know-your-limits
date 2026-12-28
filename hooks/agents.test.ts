@@ -112,6 +112,7 @@ describe('verdictOf', () => {
     ['[Success] When: cache warm and context past began ; Should: give resume', one(260_000, NOW - MIN), 'resume'],
     ['[Success] When: cache cold and context under began ; Should: give resume', one(150_000, NOW - 6 * MIN), 'resume'],
     ['[Success] When: cache cold and context past began ; Should: give fresh', one(260_000, NOW - 6 * MIN), 'fresh'],
+    ['[Success] When: cache cold and context equals began ; Should: give resume', one(165_000, NOW - 6 * MIN), 'resume'],
   ] as const) {
     test(name, () => {
       expect(verdictOf(input, NOW)).toBe(expected)
