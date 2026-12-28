@@ -1195,7 +1195,7 @@ test('parallel calls share one ask', async ($, on) => {
   expect(ran.sort()).toEqual(['a', 'b'])
 })
 
-type TimerSetup = { armed?: { seed: Armed } | { raw: unknown }; submit?: 'broken' | { drop: string }; windows?: SessionRateLimit[]; down?: { now: boolean } }
+type TimerSetup = { armed?: { seed: Armed } | { raw: unknown }; submit?: 'broken' | { drop: string }; windows?: SessionRateLimit[]; down?: { now: boolean }; promptCache?: SessionPromptCache }
 
 const timer = async ($: Engine, on: On, setup: TimerSetup = {}) => {
   const { armed, submit, down = { now: false } } = setup
@@ -1259,7 +1259,7 @@ const timer = async ($: Engine, on: On, setup: TimerSetup = {}) => {
     'session.usage': () =>
       down.now
         ? { deny: 'usage down' }
-        : { value: { startedAt: NOW, context: { window: 1_000_000, percent: 20 }, rateLimits: windows } },
+        : { value: { startedAt: NOW, context: { window: 1_000_000, percent: 20 }, rateLimits: windows, promptCache: setup.promptCache } },
   })
 
   const restart = () => {
@@ -5005,6 +5005,71 @@ describe('the status tool', () => {
     const { result } = await askStatus($)
 
     expect(String(result).split('\n').slice(-2)).toEqual(['idle implementers:', warmA('150k', '150k', NOW + 4 * MIN)])
+  })
+
+  const LIVE: SessionPromptCache = { isWarm: true, expiresAt: NOW + 2 * HOUR, ttl: '1h', recacheTokens: 187_000 }
+  const liveUsage: Hook<'session.usage'> = () => ({ value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [], promptCache: LIVE } })
+
+  test('[Success] When: the usage read has a cache no measure brought ; Should: answer that cache', async ($, on) => {
+    await simulate($, on, { 'session.usage': liveUsage })
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n')).toContain(`session cache: warm until ${hhmm(NOW + 2 * HOUR)}, 1h lifetime, 187k to write again once cold`)
+  })
+
+  test('[Success] When: the main session is busy and the usage read has a cache ; Should: answer it active', async ($, on) => {
+    await simulate($, on, { 'session.usage': liveUsage })
+    await $.session.state({ status: 'busy' })
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n')).toContain('session cache: active, 1h lifetime, 187k to write again once cold')
+  })
+
+  test('[Success] When: the command reads a cache no measure brought ; Should: report that cache', async ($, on) => {
+    await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': liveUsage })
+    const { text } = await run($)
+
+    expect(text).toContain(`The session cache stays warm until ${hhmm(NOW + 2 * HOUR)}.`)
+  })
+
+  test('[Success] When: the wake reads a cache no measure brought ; Should: put that cache in the prompt', async ($, on) => {
+    const { prompts, clock } = await timer($, on, { armed: { seed: { resetsAt: ARMED, used: 80 } }, windows: HOT, promptCache: LIVE })
+
+    await clock.advance(HOUR / 2 + 60_000)
+
+    expect(prompts[0]).toContain(`The session cache stays warm until ${hhmm(NOW + 2 * HOUR)}.`)
+  })
+
+  test('[Success] When: agents_note is off and the agent list is refused ; Should: answer with no implementer part', { options: { agents_note: false } }, async ($, on) => {
+    await simulate($, on, { 'agent.list': () => ({ deny: 'list down' }) })
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n').at(-1)).toBe('fresh session: no reading')
+  })
+
+  test('[Success] When: four idle implementers reported in another order than they began ; Should: list all four, newest report first', async ($, on) => {
+    const world: { list: AgentInfo[] } = { list: [agent(A, 'impl-a'), agent(B, 'impl-b'), agent('agentccc3333', 'impl-c'), agent('agentddd4444', 'impl-d')] }
+    const ids = world.list.map(one => one.id)
+    const { clock } = await simulate($, on, { 'agent.list': () => ({ value: world.list }) })
+
+    for (const id of ids) {
+      await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b', agentId: id })
+    }
+
+    for (const id of [ids[2], ids[0], ids[3], ids[1]]) {
+      await clock.advance(1000)
+      await $.agent.report(toMain(String(id)))
+    }
+
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n').slice(-5).map(line => line.split(' (')[0])).toEqual([
+      'idle implementers:',
+      'headroom: resume impl-b',
+      'headroom: resume impl-d',
+      'headroom: resume impl-a',
+      'headroom: resume impl-c',
+    ])
   })
 
   test('[Success] When: a subagent calls the tool while the main session blocks ; Should: answer the reading of the main session', { options: { context_full_action: 'block' } }, async ($, on) => {

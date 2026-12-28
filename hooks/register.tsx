@@ -93,6 +93,12 @@ const bandOf = async ($: EngineInterface, config: Ladders, last: Reading | null)
 const cacheFrom = (cache: SessionPromptCache | undefined): MainSession['cache'] =>
   cache === undefined ? null : { isWarm: cache.isWarm, expiresAt: cache.expiresAt ?? null, ttl: cache.ttl, recacheTokens: cache.recacheTokens ?? null }
 
+const liveBandOf = async ($: EngineInterface, config: Ladders, usage: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'>): Promise<BandInput> => {
+  const band = await bandOf($, config, readingOf(usage))
+
+  return { ...band, main: { ...band.main, cache: cacheFrom(usage.promptCache) } }
+}
+
 const keepMain = async ($: EngineInterface, change: Partial<MainSession>): Promise<boolean> => {
   try {
     const was = await read($, main)
@@ -167,7 +173,7 @@ const wake = async ($: EngineInterface, config: Ladders) => {
     return
   }
 
-  const fresh = report(await bandOf($, config, readingOf(usage)))
+  const fresh = report(await liveBandOf($, config, usage))
 
   const submitted = await $.prompt.submit({ text: `headroom: the 5h window reset. Fresh reading:\n${fresh}` })
 
@@ -832,9 +838,10 @@ const usageWithBreakdown = ($: EngineInterface): Promise<SessionUsage> =>
 
 const statusNow = async ($: EngineInterface, config: Ladders): Promise<string> => {
   const usage = await usageWithBreakdown($)
-  const band = await bandOf($, config, readingOf(usage))
+  const band = await liveBandOf($, config, usage)
+  const idle = config.agentsNote ? newestFirst(restingOf(band.implementers, await $.agent.list())) : []
 
-  return status(band, freshOf(usage.context.breakdown), newestFirst(restingOf(band.implementers, await $.agent.list())))
+  return status(band, freshOf(usage.context.breakdown), idle)
 }
 
 const PANE = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true } as const
@@ -1264,6 +1271,6 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'headroom' }, $ =>
-    enqueue(async () => ((await openPane($)) ? {} : { text: report(await bandOf($, config, readingOf(await $.session.usage()))), isTextDisplayOnly: true as const })),
+    enqueue(async () => ((await openPane($)) ? {} : { text: report(await liveBandOf($, config, await $.session.usage())), isTextDisplayOnly: true as const })),
   )
 }

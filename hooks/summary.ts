@@ -30,7 +30,8 @@ export const clockAt = (ms: number, now: number, offset: (ms: number) => number)
 
 const when = ({ now, offset }: Readings, ms: number): string => `${localOf(ms, now, offset).isToday ? 'at' : 'on'} ${clockAt(ms, now, offset)}`
 
-const perHour = (rate: number): string => {
+/** A burst rate in percent per millisecond as percent per hour: whole from 10 up, else one decimal. */
+export const perHour = (rate: number): string => {
   const value = rate * HOUR
 
   return value >= 10 ? String(Math.round(value)) : String(Math.round(value * 10) / 10)
@@ -55,8 +56,8 @@ const part = (readings: Readings, one: WindowReading): Part | null => {
     return null
   }
 
-  if (one.isReset) {
-    return lone(`The ${one.label} window reset ${when(readings, Date.parse(one.limit.resetsAt ?? ''))}, with no reading since`)
+  if (one.resetAt !== null) {
+    return lone(`The ${one.label} window reset ${when(readings, one.resetAt)}, with no reading since`)
   }
 
   if (pace === null) {

@@ -194,6 +194,23 @@ describe('status', () => {
       ],
     },
     {
+      name: '[Success] When: the 7d burst rate is under 10 ; Should: keep one decimal',
+      band: {
+        reading: { context: 12, rateLimits: [{ kind: 'seven_day', percentUsed: 54, resetsAt: WEEK }] },
+        latches: { seven_day: LIT },
+        samples: { seven_day: { resetsAt: WEEK, samples: [{ at: NOW - 3 * HOUR, used: 50 }, { at: NOW, used: 54 }] } },
+      },
+      fresh: null,
+      idle: [],
+      expected: [
+        'context: 12% used, level ok, next level warm at 45%',
+        '7d window: 54% used, 193% projected at the reset, pace +201%, level over, runs out in 1d 10h (Thursday at 01:06), resets in 4d 8h (Saturday at 22:36), burst on: 1.3% per hour over the last 3 hours',
+        'session cache: no reading yet',
+        'fresh session: no reading',
+        'idle implementers: none',
+      ],
+    },
+    {
       name: '[Success] When: there is no rate-limit window ; Should: say that there is no subscription',
       band: {},
       fresh: null,

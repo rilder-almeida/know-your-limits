@@ -1,14 +1,12 @@
 import type { Fresh, Implementer, LevelName, MainSession } from '../types'
-import { isWarm, noteOf, thousands } from './agents'
+import { noteOf, thousands, warmUntil } from './agents'
 import { readingsOf } from './band'
 import type { BandInput, ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import type { Ladders } from './config'
 import { duration } from './forecast'
 import { signed, timingOf } from './levels'
-import { clockAt } from './summary'
-
-const HOUR = 3_600_000
+import { clockAt, perHour } from './summary'
 
 const clock = (ms: number, { now, offset }: Readings): string => clockAt(ms, now, offset)
 
@@ -33,8 +31,8 @@ const windowLine = (one: WindowReading, readings: Readings): string => {
   const timing = timingOf(limit, readings.now)
   const at = (ms: number): string => `in ${duration(ms)} (${clock(readings.now + ms, readings)})`
 
-  if (one.isReset) {
-    return `${one.label} window: reset at ${clock(Date.parse(limit.resetsAt ?? ''), readings)}, no reading since`
+  if (one.resetAt !== null) {
+    return `${one.label} window: reset at ${clock(one.resetAt, readings)}, no reading since`
   }
 
   return [
@@ -47,7 +45,7 @@ const windowLine = (one: WindowReading, readings: Readings): string => {
         : `no pace yet, warming up for ${duration(warmsUntil - readings.now)}`,
     ...(out !== null ? [out === 0 ? 'out now' : `runs out ${at(out)}`] : projection === null ? [] : ['lasts to its reset']),
     ...(timing === null ? [] : [`resets ${at(timing.left)}`]),
-    ...(burst === null ? (one.isBurst ? ['burst on'] : []) : [`burst on: ${Math.round(burst.rate * HOUR)}% per hour over the last ${span(burst.lookback)}`]),
+    ...(burst === null ? (one.isBurst ? ['burst on'] : []) : [`burst on: ${perHour(burst.rate)}% per hour over the last ${span(burst.lookback)}`]),
   ].join(', ')
 }
 
@@ -56,11 +54,12 @@ const cacheLine = ({ status, cache }: MainSession, readings: Readings): string =
     return 'session cache: no reading yet'
   }
 
+  const warm = warmUntil(cache.expiresAt, readings.now)
   const state =
     status === 'busy'
       ? 'active'
-      : cache.isWarm && cache.expiresAt !== null && isWarm(cache.expiresAt, readings.now)
-        ? `warm until ${clock(cache.expiresAt, readings)}`
+      : cache.isWarm && warm !== null
+        ? `warm until ${clock(warm, readings)}`
         : 'cold'
   const rewrite = cache.recacheTokens === null ? '' : `, ${thousands(cache.recacheTokens)} to write again once cold`
 
