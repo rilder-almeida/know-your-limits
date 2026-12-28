@@ -279,6 +279,105 @@ describe('summary', () => {
   })
 })
 
+describe('summary of the design examples', () => {
+  const NONE: Readings['context'] = { figure: null, isBurst: false, rise: null }
+  const IDLE = { status: 'idle', cache: null } as const
+  const window = (over: Partial<Readings['windows'][number]>): Readings['windows'][number] => ({
+    limit: { kind: 'five_hour', percentUsed: 0, resetsAt: at(HOUR) },
+    label: '5h',
+    isKnown: true,
+    isReset: false,
+    warmsUntil: null,
+    projection: null,
+    pace: null,
+    out: null,
+    isBurst: false,
+    burst: null,
+    ...over,
+  })
+  const lasting = window({
+    limit: { kind: 'seven_day', percentUsed: 30, resetsAt: new Date(Date.UTC(2026, 10, 28, 17)).toISOString() },
+    label: '7d',
+    projection: { atReset: 78, rate: 0, outIn: null },
+    pace: { value: -22, level: 'ok', range: '<20%', reset: Date.UTC(2026, 10, 28, 17) },
+  })
+  const warming = (over: Partial<Readings['windows'][number]>) => window({ warmsUntil: NOW + 12 * MIN, ...over })
+
+  test('[Success] When: a reading carries the numbers of a design example ; Should: print the example sentence word for word', () => {
+    for (const row of [
+      {
+        name: '[Success] When: a 7d window lasts to its reset on Saturday ; Should: end with ending near 78%',
+        readings: { now: NOW, offset: () => 0, main: IDLE, context: NONE, windows: [lasting] },
+        expected: 'The 7d window is ok at -22% pace and lasts to its reset on Saturday at 17:00, ending near 78%.',
+      },
+      {
+        name: '[Success] When: a 5h window reset at 16:10 with no reading since ; Should: say so',
+        readings: {
+          now: Date.UTC(2026, 10, 25, 17),
+          offset: () => 0,
+          main: IDLE,
+          context: NONE,
+          windows: [window({ isReset: true, limit: { kind: 'five_hour', percentUsed: 30, resetsAt: new Date(Date.UTC(2026, 10, 25, 16, 10)).toISOString() } })],
+        },
+        expected: 'The 5h window reset at 16:10, with no reading since.',
+      },
+      {
+        name: '[Success] When: a 5h window warms up with a projection ; Should: say 12 more minutes and ending near 58%',
+        readings: { now: NOW, offset: () => 0, main: IDLE, context: NONE, windows: [warming({ projection: { atReset: 58, rate: 0, outIn: null } })] },
+        expected: 'The 5h window is warming up for 12 more minutes, ending near 58%.',
+      },
+      {
+        name: '[Success] When: a 5h window warms up without a projection ; Should: say 12 more minutes only',
+        readings: { now: NOW, offset: () => 0, main: IDLE, context: NONE, windows: [warming({})] },
+        expected: 'The 5h window is warming up for 12 more minutes.',
+      },
+      {
+        name: '[Success] When: a 5h window has 1 minute of warm-up left ; Should: say 1 more minute',
+        readings: { now: NOW, offset: () => 0, main: IDLE, context: NONE, windows: [warming({ warmsUntil: NOW + MIN })] },
+        expected: 'The 5h window is warming up for 1 more minute.',
+      },
+      {
+        name: '[Success] When: a 7d window warms up until 19:30 the same day ; Should: say until 19:30',
+        readings: { now: NOW, offset: () => 0, main: IDLE, context: NONE, windows: [window({ label: '7d', warmsUntil: Date.UTC(2026, 10, 25, 19, 30) })] },
+        expected: 'The 7d window is warming up until 19:30.',
+      },
+      {
+        name: '[Success] When: a 7d window warms up until Tuesday with a projection ; Should: say until Tuesday at 02:30 and ending near 58%',
+        readings: {
+          now: Date.UTC(2026, 10, 23, 12),
+          offset: () => 0,
+          main: IDLE,
+          context: NONE,
+          windows: [window({ label: '7d', warmsUntil: Date.UTC(2026, 10, 24, 2, 30), projection: { atReset: 58, rate: 0, outIn: null } })],
+        },
+        expected: 'The 7d window is warming up until Tuesday at 02:30, ending near 58%.',
+      },
+      {
+        name: '[Success] When: context, cache, a 5h window that runs out and a 7d window that lasts are all there ; Should: print the design paragraph character for character',
+        readings: {
+          now: NOW,
+          offset: () => 0,
+          main: { status: 'waiting', cache: { isWarm: true, expiresAt: NOW + 172 * MIN, ttl: '1h', recacheTokens: 150_000 } },
+          context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: false, rise: null },
+          windows: [
+            window({
+              limit: { kind: 'five_hour', percentUsed: 40, resetsAt: new Date(Date.UTC(2026, 10, 25, 16, 10)).toISOString() },
+              projection: { atReset: 120, rate: 0, outIn: 206 * MIN },
+              pace: { value: 30, level: 'hot', range: '<100%', reset: Date.UTC(2026, 10, 25, 16, 10) },
+              out: 206 * MIN,
+            }),
+            lasting,
+          ],
+        },
+        expected:
+          'Context is warm at 52%. The session cache stays warm until 14:52. After that, the next prompt writes 150k to the cache again. The 5h window is hot at +30% pace and runs out 44m before its reset, at 15:26. The 7d window is ok at -22% pace and lasts to its reset on Saturday at 17:00, ending near 78%.',
+      },
+    ] satisfies { name: string; readings: Readings; expected: string }[]) {
+      expect(summary(row.readings), row.name).toBe(row.expected)
+    }
+  })
+})
+
 describe('clockAt', () => {
   test('[Success] When: a time is formatted ; Should: give the clock or the weekday and clock', () => {
     for (const row of [
