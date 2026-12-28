@@ -1,17 +1,18 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentStatus, EngineInterface, Register, SessionPromptCache, SessionUsage } from 'claude-code'
+import type { AgentStatus, ElementConstructor, EngineInterface, Register, SessionPromptCache, SessionUsage, TextProps } from 'claude-code'
 
-import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Reading, Samples } from '../types'
+import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Reading, Samples, Sections } from '../types'
 import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
-import { compact, full, readingsOf, report } from './band'
+import { compact, fit, readingsOf, report } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import { ladders } from './config'
 import type { Ladders, Tuning } from './config'
 import { duration, isSameReset } from './forecast'
+import { freshOf, panelRows } from './panel'
 import { commitShared, pathsOf, readHistory, tenth } from './state'
 import type { Derived, Paths, SessionEntry, Shared } from './state'
-import { clockAt, summary } from './summary'
+import { clockAt } from './summary'
 import {
   atLeast,
   contextHit,
@@ -33,7 +34,8 @@ const armedFor = atom({ plugin: 'headroom', key: 'armedFor' } as const, null as 
 const grant = atom({ plugin: 'headroom', key: 'grant' } as const, 'pending' as Grant, { shape: 'grant-2' })
 const reading = atom({ plugin: 'headroom', key: 'reading' } as const, null as Reading | null)
 const history = atom({ plugin: 'headroom', key: 'history' } as const, null as Shared['history'] | null, { shape: 'history-1' })
-const details = atom({ plugin: 'headroom', key: 'details' } as const, false)
+const pane = atom({ plugin: 'headroom', key: 'pane' } as const, false)
+const sections = atom({ plugin: 'headroom', key: 'sections' } as const, { summary: false, help: false } as Sections)
 const samples = atom({ plugin: 'headroom', key: 'samples' } as const, {} as Samples)
 const trail = atom({ plugin: 'headroom', key: 'trail' } as const, [] as number[])
 const latches = atom({ plugin: 'headroom', key: 'latches' } as const, {} as Latches)
@@ -380,6 +382,7 @@ type Facts = { paths: Paths; pid: number; writer: string }
 class Missing extends Error {}
 
 const NOTE = 'headroom: the shared file'
+const BREAKDOWN_NOTE = 'headroom: the context breakdown could not be read'
 const MINUTE = 60_000
 const DAY = 86_400_000
 
@@ -543,12 +546,17 @@ const shareNow = async (
   }
 
   written.set(id, known)
+  const usage = await $.session.usage({ breakdown: 'summary' }).catch((error: unknown) => {
+    $.ui.log(`${BREAKDOWN_NOTE}: ${String(error)}`, { to: 'debug' })
+
+    return $.session.usage()
+  })
   const stamp = new Date(now).toISOString()
   const session: SessionEntry = {
     pid: known.pid,
     procStart: await procStartOf($, known),
     cwd: await $.session.cwd(),
-    startedAt: new Date((await $.session.usage()).startedAt).toISOString(),
+    startedAt: new Date(usage.startedAt).toISOString(),
     aliveAt: stamp,
     updatedAt: stamp,
     state: mainNow.status,
@@ -557,7 +565,7 @@ const shareNow = async (
       tokens: context.tokens ?? null,
       window: context.window,
       level: view.active.context?.level.name ?? 'ok',
-      fresh: null,
+      fresh: freshOf(usage.context.breakdown),
       burst: view.lit.context?.isOn ?? false,
     },
     cache: cacheOf(mainNow, now),
@@ -814,6 +822,87 @@ const take = async ($: EngineInterface): Promise<string | null> => {
   return taken
 }
 
+const PANE = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true } as const
+
+const SECTIONS = ['summary', 'help'] as const
+
+const openPane = ($: EngineInterface): Promise<boolean> =>
+  $.ui.open(PANE).then(
+    async opened => {
+      await update($, pane, () => true)
+
+      return opened.isPlaced
+    },
+    (error: unknown) => {
+      $.ui.log(`headroom: the panel could not open: ${String(error)}`, { to: 'debug' })
+
+      return false
+    },
+  )
+
+const closePane = ($: EngineInterface): Promise<void> =>
+  $.ui.close({ id: PANE.id }).then(
+    () => syncPane($),
+    (error: unknown) => {
+      $.ui.log(`headroom: the panel could not close: ${String(error)}`, { to: 'debug' })
+    },
+  )
+
+const loadSections = async ($: EngineInterface): Promise<void> => {
+  for (const name of SECTIONS) {
+    await $.store.get(name).then(
+      value => update($, sections, prev => ({ ...prev, [name]: value === true })),
+      (error: unknown) => {
+        $.ui.log(`headroom: the ${name} section could not be read: ${String(error)}`, { to: 'debug' })
+      },
+    )
+  }
+}
+
+const isPaneListed = ($: EngineInterface): Promise<boolean | undefined> =>
+  $.ui.panes().then(
+    panes => panes.some(one => one.id === PANE.id),
+    (error: unknown) => {
+      $.ui.log(`headroom: the open panes could not be read: ${String(error)}`, { to: 'debug' })
+
+      return undefined
+    },
+  )
+
+const loadPane = async ($: EngineInterface): Promise<void> => {
+  const isOpen = (await isPaneListed($)) ?? false
+
+  await update($, pane, () => isOpen)
+}
+
+const syncPane = async ($: EngineInterface): Promise<void> => {
+  const isOpen = await isPaneListed($)
+
+  if (isOpen !== undefined) {
+    await update($, pane, () => isOpen)
+  }
+}
+
+const flip = async ($: EngineInterface, name: (typeof SECTIONS)[number]): Promise<void> => {
+  const next = await update($, sections, prev => ({ ...prev, [name]: !prev[name] }))
+
+  await $.store.set(name, next[name]).catch((error: unknown) => {
+    $.ui.log(`headroom: the ${name} section could not be stored: ${String(error)}`, { to: 'debug' })
+  })
+}
+
+const row = (Text: ElementConstructor<TextProps>, spans: readonly Span[], key: string) => (
+  <Text key={key} wrap="truncate-end">
+    {spans.length === 0
+      ? ' '
+      : spans.map((span, j) => (
+          <Text key={`${key}-${j}`} color={span.color} bold={span.isBold} wrap="truncate-end">
+            {span.text}
+          </Text>
+        ))}
+  </Text>
+)
+
 export const register: Register = (on, options) => {
   const config = ladders(options)
   let asking: { epoch: number; answer: Promise<Grant | null> } | null = null
@@ -833,13 +922,8 @@ export const register: Register = (on, options) => {
       await update($, held, () => restored.held)
     }
 
-    const isFull = await $.store.get('details').catch((error: unknown) => {
-      $.ui.log(`headroom: the details toggle could not be read: ${String(error)}`, { to: 'debug' })
-
-      return false
-    })
-
-    await update($, details, () => isFull === true)
+    await loadSections($)
+    await loadPane($)
 
     const armed = await read($, armedFor)
 
@@ -1079,53 +1163,70 @@ export const register: Register = (on, options) => {
     })
     await read($, tick)
     const band = await bandOf($, config, await read($, reading))
-    const isFull = await read($, details)
-    const footer = isFull ? summary(readingsOf(band)) : ''
-    const rows = isFull ? [[{ text: 'headroom' }], [{ text: ' ' }], ...full(band)] : [compact(band)]
-    const toggle = async () => {
-      const shown = await update($, details, open => !open)
-
-      await $.store.set('details', shown).catch((error: unknown) => {
-        $.ui.log(`headroom: the details toggle could not be stored: ${String(error)}`, { to: 'debug' })
-      })
-    }
+    const isOpen = await read($, pane)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const row = (spans: readonly Span[], i: number) => (
-      <Text key={`band-${i}`} wrap="truncate-end">
-        {spans.map((span, j) => (
-          <Text key={`span-${j}`} color={span.color}>
-            {span.text}
-          </Text>
-        ))}
-      </Text>
-    )
     const mine = (
-      <Box flexDirection="column">
-        {rows.map((spans, i) =>
-          i === 0 ? (
-            <Box key="band-head" flexDirection="row">
-              {row(spans, i)}
-              <Box flexGrow={1} />
-              <Button key="details" plain label={isFull ? '[-]' : '[+]'} onPress={toggle} />
-            </Box>
-          ) : (
-            row(spans, i)
-          ),
-        )}
-        {footer === '' ? null : <Text key="band-gap"> </Text>}
-        {footer === '' ? null : (
-          <Text key="band-summary" color="subtle" wrap="wrap">
-            {footer}
-          </Text>
-        )}
+      <Box key="band-head" flexDirection="row">
+        {row(Text, fit(compact(band), e.props.bodyColumns - 4), 'band')}
+        <Box flexGrow={1} />
+        <Button key="panel" plain label={isOpen ? '[-]' : '[+]'} onPress={() => (isOpen ? closePane($) : openPane($))} />
       </Box>
     )
 
     return below === undefined ? mine : <Box flexDirection="column">{mine}{below}</Box>
   })
 
-  on('command.run', { command: 'headroom' }, async $ => ({
-    text: await enqueue(async () => report(await bandOf($, config, readingOf(await $.session.usage())))),
-    isTextDisplayOnly: true,
-  }))
+  on('ui.close', { id: PANE.id }, async ($, e, next) => {
+    const closed = await next(e)
+
+    await syncPane($)
+
+    return closed
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
+    await read($, tick)
+    const usage = await $.session.usage({ breakdown: 'summary' }).catch((error: unknown) => {
+      $.ui.log(`${BREAKDOWN_NOTE}: ${String(error)}`, { to: 'debug' })
+
+      return undefined
+    })
+    const open = await read($, sections)
+    const drawn = panelRows({
+      band: await bandOf($, config, await read($, reading)),
+      fresh: freshOf(usage?.context.breakdown),
+      columns: e.props.bodyColumns,
+      placement: e.props.placement,
+      sections: open,
+    })
+    const { Box, Text, Button } = $.ui.resolve(e)
+
+    return (
+      <Box flexDirection="column" flexGrow={1}>
+        <Text key="pane-title" bold wrap="truncate-end">
+          headroom
+        </Text>
+        <Box key="pane-body" flexDirection="column" flexGrow={1} overflowY="scroll">
+          {[...drawn.help, ...(drawn.help.length === 0 ? [] : [[]]), ...drawn.cards].map((spans, i) => row(Text, spans, `pane-${i}`))}
+          {drawn.summary === '' ? null : (
+            <Box key="pane-summary" flexDirection="column">
+              <Text wrap="truncate-end"> </Text>
+              <Text color="subtle" wrap="wrap">
+                {drawn.summary}
+              </Text>
+            </Box>
+          )}
+        </Box>
+        <Box key="pane-footer" flexDirection="row">
+          <Button key="summary" hotkey="s" plain label={drawn.footer.summary} onPress={() => flip($, 'summary')} />
+          <Text wrap="truncate-end">{'   '}</Text>
+          <Button key="help" hotkey="h" plain label={drawn.footer.help} onPress={() => flip($, 'help')} />
+        </Box>
+      </Box>
+    )
+  })
+
+  on('command.run', { command: 'headroom' }, $ =>
+    enqueue(async () => ((await openPane($)) ? {} : { text: report(await bandOf($, config, readingOf(await $.session.usage()))), isTextDisplayOnly: true as const })),
+  )
 }

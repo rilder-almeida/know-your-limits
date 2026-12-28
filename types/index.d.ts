@@ -76,6 +76,12 @@ export type MainSession = {
   cache: { isWarm: boolean; expiresAt: number | null; ttl: '5m' | '1h'; recacheTokens: number | null } | null
 }
 
+/** Where a fresh session starts: the share of the window and the tokens of the context that is not conversation. */
+export type Fresh = { percent: number; tokens: number }
+
+/** Which sections of the panel are open. */
+export type Sections = { summary: boolean; help: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     headroom: {
@@ -85,7 +91,8 @@ declare module 'claude-code' {
       armedFor: Shaped<Armed | null>
       reading: Reading | null
       history: Shaped<Partial<Record<string, HistoryEntry[]>> | null>
-      details: boolean
+      pane: boolean
+      sections: Sections
       samples: Samples
       trail: number[]
       latches: Latches

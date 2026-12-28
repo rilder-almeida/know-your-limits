@@ -1,8 +1,8 @@
 import type { Color } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { compact, full, plain, readingsOf } from './band'
-import type { BandInput } from './band'
+import { compact, fit, plain, readingsOf, report } from './band'
+import type { BandInput, Span } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
 import type { Implementer, MainSession, Reading } from '../types'
@@ -126,6 +126,12 @@ describe('compact', () => {
         expected: '●●○○  │  5h --   7d ▲70%!! ⧗ 2d19h',
         colors: ['warning', 'inactive', 'claude'],
       },
+      {
+        name: '[Success] When: the engine lists 7d before 5h ; Should: draw 5h first',
+        band: input(52, [{ kind: 'seven_day', percentUsed: 44, resetsAt: at(114.82 * HOUR) }, FIVE]),
+        expected: '●●○○  │  5h ▲31%! ⧗ 1h44   7d ▲70%!! ⧗ 2d19h',
+        colors: ['warning', 'warning', 'claude'],
+      },
     ] satisfies { name: string; band: BandInput; expected: string; colors: string[] }[]) {
       const spans = compact(row.band)
       const marks = spans.filter(span => /^[●○▲▼-]/.test(span.text)).map(span => span.color)
@@ -152,83 +158,6 @@ describe('compact', () => {
 
   test('[Success] When: there is no reading yet ; Should: draw four empty marks', () => {
     expect(plain(compact({ ...SOLO, reading: null }))).toBe('○○○○')
-  })
-})
-
-describe('full', () => {
-  test('[Success] When: the full view is drawn ; Should: give its rows', () => {
-    for (const row of [
-      {
-        name: '[Success] When: both windows are present ; Should: draw the context and both window columns',
-        band: WARM,
-        expected: [
-          'context                   │            5h               7d',
-          'now    52%                │ now        61%              44%',
-          'level  warm <65%          │ pace       +31%             +70%',
-          '                          │ level      warm <50%        hot <100%',
-          '                          │ out        1h44             2d 19h',
-        ],
-      },
-      {
-        name: '[Success] When: there is no subscription ; Should: draw the context block only',
-        band: SOLO,
-        expected: ['context', 'now    52%', 'level  warm <65%'],
-      },
-      {
-        name: '[Success] When: there is no context figure ; Should: draw n/a and the bare level',
-        band: input(undefined, []),
-        expected: ['context', 'now    n/a', 'level  ok'],
-      },
-      {
-        name: '[Success] When: a window is young ; Should: draw a dot for its level',
-        band: input(52, [{ kind: 'five_hour', percentUsed: 3, resetsAt: at(4.8 * HOUR) }]),
-        expected: [
-          'context                   │            5h',
-          'now    52%                │ now        3%',
-          'level  warm <65%          │ pace       n/a',
-          '                          │ level      ·',
-          '                          │ out        ·',
-        ],
-      },
-      {
-        name: '[Success] When: a window reset with no reading since ; Should: show -- for now and pace, reset for level and · for out',
-        band: input(52, [{ kind: 'five_hour', percentUsed: 61, resetsAt: at(-MIN) }]),
-        expected: [
-          'context                   │            5h',
-          'now    52%                │ now        --',
-          'level  warm <65%          │ pace       --',
-          '                          │ level      reset',
-          '                          │ out        ·',
-        ],
-      },
-    ] satisfies { name: string; band: BandInput; expected: string[] }[]) {
-      expect(full(row.band).map(plain), row.name).toEqual(row.expected)
-    }
-  })
-
-  test('[Success] When: the full view is drawn ; Should: put the separator in one column on every row', () => {
-    const columns = full(WARM).map(row => plain(row).indexOf('│'))
-
-    expect(new Set(columns).size).toBe(1)
-  })
-
-  test('[Success] When: the context level is warm ; Should: color the level cell with the level color', () => {
-    const level = full(WARM)[2]?.find(span => span.text.startsWith('warm'))
-
-    expect(level?.color).toBe('warning')
-  })
-
-  test('[Success] When: a burst is on ; Should: mark the cells that burst', () => {
-    expect(full(BURST).map(plain).slice(1, 3)).toEqual([
-      `now    52% ${FIRE}              │ now        61%              44%`,
-      `level  warm <65%          │ pace       +269% ${FIRE}          +70%`,
-    ])
-  })
-
-  test('[Success] When: a burst is on ; Should: keep the separator in one column on every row', () => {
-    const columns = full(BURST).map(row => [...plain(row)].indexOf('│'))
-
-    expect(new Set(columns).size).toBe(1)
   })
 })
 
@@ -500,75 +429,6 @@ describe('the main cache segment in the compact row', () => {
   })
 })
 
-const WARM_FULL = [
-  'context                   │            5h               7d',
-  'now    52%                │ now        61%              44%',
-  'level  warm <65%          │ pace       +31%             +70%',
-  '                          │ level      warm <50%        hot <100%',
-  '                          │ out        1h44             2d 19h',
-]
-
-const AGENTS_HEAD = 'agents          context   began at   cache'
-
-describe('the implementers block in the full view', () => {
-  test('[Success] When: implementers are recorded ; Should: end the full view with the block of idle ones', () => {
-    for (const row of [
-      {
-        name: '[Success] When: one warm and one cold idle implementer ; Should: end with a blank row and the block',
-        band: { ...WARM, implementers: { a: implementer('a', 'fix-r3', 192_000), b: implementer('b', 'impl-p2', -MIN, { context: 260_000, reportedAt: NOW - 2 * MIN }) } },
-        expected: [...WARM_FULL, ' ', AGENTS_HEAD, 'fix-r3          150k      165k       warm <4m', 'impl-p2         260k      165k       cold'],
-      },
-      {
-        name: '[Success] When: four idle implementers ; Should: list the three most recently reported',
-        band: {
-          ...WARM,
-          implementers: {
-            a: implementer('a', 'first', 192_000, { reportedAt: NOW - 4 * MIN }),
-            b: implementer('b', 'second', 192_000, { reportedAt: NOW - MIN }),
-            c: implementer('c', 'third', 192_000, { reportedAt: NOW - 3 * MIN }),
-            d: implementer('d', 'fourth', 192_000, { reportedAt: NOW - 2 * MIN }),
-          },
-        },
-        expected: [
-          ...WARM_FULL,
-          ' ',
-          AGENTS_HEAD,
-          'second          150k      165k       warm <4m',
-          'fourth          150k      165k       warm <4m',
-          'third           150k      165k       warm <4m',
-        ],
-      },
-      {
-        name: '[Success] When: one implementer works again and one is idle ; Should: list the idle one only',
-        band: { ...WARM, implementers: { a: implementer('a', 'busy', 192_000, { calledAt: NOW }), b: implementer('b', 'idle', 192_000, { reportedAt: NOW - 2 * MIN }) } },
-        expected: [...WARM_FULL, ' ', AGENTS_HEAD, 'idle            150k      165k       warm <4m'],
-      },
-      {
-        name: '[Success] When: the only implementer works again ; Should: draw the full view of today',
-        band: { ...WARM, implementers: { a: implementer('a', 'busy', 192_000, { calledAt: NOW }) } },
-        expected: WARM_FULL,
-      },
-      {
-        name: '[Success] When: no implementer is recorded ; Should: draw the full view of today',
-        band: WARM,
-        expected: WARM_FULL,
-      },
-      {
-        name: '[Success] When: agents_note is off ; Should: draw the full view of today',
-        band: { ...WARM, config: ladders({ agents_note: false }), implementers: { a: implementer('a', 'fix-r3', 192_000) } },
-        expected: WARM_FULL,
-      },
-      {
-        name: '[Success] When: no rate-limit window and an idle implementer ; Should: end the context block with the implementers block',
-        band: { ...SOLO, implementers: { a: implementer('a', 'fix-r3', 192_000) } },
-        expected: ['context', 'now    52%', 'level  warm <65%', ' ', AGENTS_HEAD, 'fix-r3          150k      165k       warm <4m'],
-      },
-    ] satisfies { name: string; band: BandInput; expected: string[] }[]) {
-      expect(full(row.band).map(plain), row.name).toEqual(row.expected)
-    }
-  })
-})
-
 const LOOKBACK = ladders({}).tuning.lookback
 const HOT = { kind: 'five_hour', percentUsed: 81, resetsAt: at(2.5 * HOUR) }
 const FIVE = { kind: 'five_hour', percentUsed: 61, resetsAt: at(137 * MIN) }
@@ -594,6 +454,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: false, rise: null },
           windows: [
             {
@@ -601,6 +462,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -618,6 +480,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -625,6 +488,7 @@ describe('readingsOf', () => {
               label: 'spend_limit',
               isKnown: false,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -642,6 +506,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -649,6 +514,7 @@ describe('readingsOf', () => {
               label: 'spend_limit',
               isKnown: false,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -666,6 +532,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -673,6 +540,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: true,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -690,6 +558,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -697,6 +566,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: true,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -714,6 +584,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -721,6 +592,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: true,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -738,6 +610,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -745,6 +618,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -762,6 +636,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: true, rise: null },
           windows: [
             {
@@ -769,6 +644,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -786,6 +662,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: true, rise: null },
           windows: [
             {
@@ -793,6 +670,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -810,6 +688,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: WEST,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -817,6 +696,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -834,6 +714,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: true, rise: { value: 11, calls: 1 } },
           windows: [
             {
@@ -841,6 +722,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 269, level: 'over', range: '>100%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -858,6 +740,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: false, rise: null },
           windows: [
             {
@@ -865,6 +748,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -882,6 +766,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -889,6 +774,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 326, level: 'over', range: '>100%', reset: NOW + 2.5 * HOUR },
               out: expect.any(Number),
@@ -906,6 +792,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -913,6 +800,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: -51, level: 'ok', range: '<20%', reset: NOW + 2 * HOUR },
               out: null,
@@ -930,6 +818,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: true, rise: null },
           windows: [
             {
@@ -937,6 +826,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 69, level: 'hot', range: '<100%', reset: NOW + 3 * HOUR },
               out: expect.any(Number),
@@ -954,6 +844,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -961,6 +852,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: NOW + 6 * MIN,
               projection: expect.any(Object),
               pace: null,
               out: expect.any(Number),
@@ -978,6 +870,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -985,6 +878,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: NOW + 6 * MIN,
               projection: null,
               pace: null,
               out: null,
@@ -1002,6 +896,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -1009,6 +904,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: NOW + 6 * MIN,
               projection: null,
               pace: { value: 100, level: 'over', range: '>100%', reset: NOW + 4.6 * HOUR },
               out: 0,
@@ -1026,6 +922,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -1033,6 +930,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 150, level: 'over', range: '>150%', reset: NOW + 2.5 * HOUR },
               out: expect.any(Number),
@@ -1047,9 +945,32 @@ describe('readingsOf', () => {
       {
         name: '[Success] When: no context figure ; Should: give stage -1, no range and no burst even with the context latch on',
         band: { ...input(undefined, []), latches: BURST.latches },
-        expected: { now: NOW, offset: ZERO, context: { figure: null, isBurst: false, rise: null }, windows: [] },
+        expected: { now: NOW, offset: ZERO, main: { status: 'idle', cache: null }, context: { figure: null, isBurst: false, rise: null }, windows: [] },
         outs: [],
         atResets: [],
+      },
+      {
+        name: '[Success] When: the engine lists other kinds and 7d before 5h ; Should: give 5h, then 7d, then the other kinds in the engine order',
+        band: input(10, [
+          { kind: 'spend_limit', percentUsed: 30 },
+          { kind: 'seven_day', percentUsed: 20 },
+          { kind: 'opus_week', percentUsed: 40 },
+          { kind: 'five_hour', percentUsed: 10 },
+        ]),
+        expected: {
+          now: NOW,
+          offset: ZERO,
+          main: { status: 'idle', cache: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          windows: [
+            expect.objectContaining({ label: '5h' }),
+            expect.objectContaining({ label: '7d' }),
+            expect.objectContaining({ label: 'spend_limit' }),
+            expect.objectContaining({ label: 'opus_week' }),
+          ],
+        },
+        outs: [null, null, null, null],
+        atResets: [null, null, null, null],
       },
     ] satisfies { name: string; band: BandInput; expected: object; outs: (string | null)[]; atResets: (number | null)[] }[]) {
       const readings = readingsOf(row.band)
@@ -1060,6 +981,88 @@ describe('readingsOf', () => {
         readings.windows.map(one => (one.projection === null ? null : Math.round(one.projection.atReset * 100) / 100)),
         row.name,
       ).toEqual(row.atResets)
+    }
+  })
+
+  test('[Success] When: the engine lists 7d before 5h ; Should: leave the input list in the engine order', () => {
+    const band = input(10, [
+      { kind: 'seven_day', percentUsed: 20 },
+      { kind: 'five_hour', percentUsed: 10 },
+    ])
+
+    readingsOf(band)
+
+    expect(band.reading?.rateLimits.map(limit => limit.kind)).toEqual(['seven_day', 'five_hour'])
+  })
+})
+
+describe('report', () => {
+  test('[Success] When: the engine lists 7d before 5h ; Should: write the 5h line before the 7d line', () => {
+    const lines = report(input(31, [
+      { kind: 'seven_day', percentUsed: 52, resetsAt: at(84 * HOUR) },
+      { kind: 'five_hour', percentUsed: 46, resetsAt: at(2.5 * HOUR) },
+    ])).split('\n')
+
+    expect(lines.map(line => line.split(' ')[0]).filter(word => word === '5h' || word === '7d')).toEqual(['5h', '7d'])
+  })
+})
+
+describe('fit', () => {
+  const HEAD: Span[] = [{ text: '●○○○', color: 'warning' }, { text: '  │  ', color: 'subtle' }, { text: '5h ', color: 'subtle' }]
+  const ROW: Span[] = [...HEAD, { text: '▲12%' }]
+
+  test('[Success] When: a row is fitted to a width ; Should: keep it, or cut it and end it with …', () => {
+    for (const row of [
+      {
+        name: '[Success] When: the row fits ; Should: keep it whole',
+        spans: ROW,
+        columns: 40,
+        expected: ROW,
+      },
+      {
+        name: '[Success] When: the row is exactly as wide as the width ; Should: keep it whole',
+        spans: ROW,
+        columns: 16,
+        expected: ROW,
+      },
+      {
+        name: '[Success] When: the row is one column too long ; Should: cut it and end it with …',
+        spans: ROW,
+        columns: 15,
+        expected: [...HEAD, { text: '▲1…' }],
+      },
+      {
+        name: '[Success] When: the cut falls between spans ; Should: keep each span color',
+        spans: [{ text: 'abcd', color: 'error' }, { text: 'efgh', color: 'warning' }],
+        columns: 6,
+        expected: [{ text: 'abcd', color: 'error' }, { text: 'e…', color: 'warning' }],
+      },
+      {
+        name: '[Success] When: the cut falls on a span edge ; Should: end the kept span with …',
+        spans: [{ text: 'abcd', color: 'error' }, { text: 'efgh', color: 'warning' }],
+        columns: 4,
+        expected: [{ text: 'abc…', color: 'error' }],
+      },
+      {
+        name: '[Success] When: a bold span is cut ; Should: keep it bold',
+        spans: [{ text: 'abcd', isBold: true }, { text: 'efgh' }],
+        columns: 3,
+        expected: [{ text: 'ab…', isBold: true }],
+      },
+      {
+        name: '[Success] When: the width is 1 ; Should: give …',
+        spans: ROW,
+        columns: 1,
+        expected: [{ text: '…' }],
+      },
+      {
+        name: '[Success] When: the width is below 1 ; Should: give …',
+        spans: ROW,
+        columns: 0,
+        expected: [{ text: '…' }],
+      },
+    ] satisfies { name: string; spans: Span[]; columns: number; expected: Span[] }[]) {
+      expect(fit(row.spans, row.columns), row.name).toEqual(row.expected)
     }
   })
 })

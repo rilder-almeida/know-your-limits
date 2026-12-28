@@ -2,8 +2,7 @@ import type { AgentInfo, TurnUsage } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Implementer, Implementers } from '../types'
-import { agentRows, boundOf, contextOf, deadlineOf, EDITS, isWarm, noteOf, notesOf, refresh, ttlOf } from './agents'
-import { plain } from './band'
+import { boundOf, contextOf, deadlineOf, EDITS, isWarm, noteOf, notesOf, refresh, ttlOf, verdictOf } from './agents'
 
 const MIN = 60_000
 const NOW = 1_800_000_000_000
@@ -103,6 +102,20 @@ describe('noteOf', () => {
   ] as const) {
     test(name, () => {
       expect(noteOf(input, NOW, ms => String(ms))).toBe(expected)
+    })
+  }
+})
+
+describe('verdictOf', () => {
+  for (const [name, input, expected] of [
+    ['[Success] When: cache warm and context under began ; Should: give resume', one(150_000, NOW - MIN), 'resume'],
+    ['[Success] When: cache warm and context past began ; Should: give resume', one(260_000, NOW - MIN), 'resume'],
+    ['[Success] When: cache cold and context under began ; Should: give resume', one(150_000, NOW - 6 * MIN), 'resume'],
+    ['[Success] When: cache cold and context past began ; Should: give fresh', one(260_000, NOW - 6 * MIN), 'fresh'],
+    ['[Success] When: cache cold and context equals began ; Should: give resume', one(165_000, NOW - 6 * MIN), 'resume'],
+  ] as const) {
+    test(name, () => {
+      expect(verdictOf(input, NOW)).toBe(expected)
     })
   }
 })
@@ -233,51 +246,6 @@ describe('notesOf', () => {
       expect(labels).toEqual(expected)
     })
   }
-})
-
-describe('agentRows', () => {
-  for (const [name, input, expected] of [
-    [
-      '[Success] When: a warm and a cold implementer ; Should: draw the header and a row each',
-      {
-        a: one(150_000, NOW - MIN - 48_000, { label: 'fix-r3', reportedAt: NOW - MIN }),
-        b: one(260_000, NOW - 6 * MIN, { label: 'impl-p2', reportedAt: NOW - 2 * MIN }),
-      },
-      [
-        'agents          context   began at   cache',
-        'fix-r3          150k      165k       warm <4m',
-        'impl-p2         260k      165k       cold',
-      ],
-    ],
-    [
-      '[Success] When: an older implementer is cold ; Should: still draw it',
-      { a: four.b, b: cold('older', NOW - 2 * MIN) },
-      ['agents          context   began at   cache', 'second          150k      165k       warm <5m', 'older           150k      165k       cold'],
-    ],
-    [
-      '[Success] When: a label past 15 characters ; Should: cut it to 15',
-      { a: one(150_000, null, { label: 'a-very-long-label-here' }) },
-      ['agents          context   began at   cache', 'a-very-long-lab 150k      165k       cold'],
-    ],
-    [
-      '[Success] When: four implementers ; Should: draw the three most recently reported, newest first',
-      four,
-      [
-        'agents          context   began at   cache',
-        'second          150k      165k       warm <5m',
-        'fourth          150k      165k       warm <5m',
-        'third           150k      165k       warm <5m',
-      ],
-    ],
-  ] as const) {
-    test(name, () => {
-      expect(agentRows(input, NOW).map(plain)).toEqual(expected)
-    })
-  }
-
-  test('[Success] When: rows are drawn ; Should: draw the header subtle', () => {
-    expect(agentRows({ a: one(150_000, null) }, NOW)[0]?.every(span => span.color === 'subtle')).toBe(true)
-  })
 })
 
 test('[Success] When: the edit tools are listed ; Should: name the three that write files', () => {

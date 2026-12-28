@@ -24,9 +24,9 @@
   - `!`, `!!`, `!!!` after a pace: the level `warm`, `hot`, `over`, so it reads without color.
   - `5h --`: the window reset and no reading came after the reset. `n/a`: no figure yet.
   - `󰈸` at the end: a burst is on (see Bursts).
-- Select `[+]` at the end of the row to open the full view, and `[-]` to close it. The full view opens with the title `headroom`, then rows `now`, `pace`, `level` (for example `warm <65%`: warm until 65%) and `out`, the burst symbol next to the number in burst, then a gray summary line after a blank line. The choice persists across sessions.
-- `/headroom` prints the same reading as text, with the summary line at the end.
-- Summary line example: `Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 1h05 before its reset, at 17:35. The last 20 minutes burned 60% per hour, enough to empty it by 16:50. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.` Times are local.
+- Select `[+]` at the end of the row, or run `/headroom`, to open the detail panel: one card per window (bar, `level`, `at reset`, `runs out`, `gone`, `resets`), a `this session` card (`level`, `fresh`, `cache`, `if cold`) and a `subagents` card. `s` shows the summary, `h` the help, Escape or `[-]` closes it. Opened with `[+]`, the panel gets the keyboard only after a click inside it.
+- `/headroom` prints the reading as text only where no panel can show, as in `claude -p`.
+- Summary line example: `Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 1h05 before its reset, at 17:35. The last 20 minutes burned 60% per hour. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.` Times are local.
 - Without a Claude subscription there are no rate-limit windows, so only the context level shows.
 
 ## Subagents
@@ -40,7 +40,7 @@
   - Cold cache, context at or under `began`: resume, no dearer than a fresh agent.
   - Cold cache, context over `began`: start a fresh agent.
 - The cache stays warm 5 minutes after the last request, or 1 hour when the request asked for it.
-- The full view lists the three newest idle implementers with their context, `began` and cache.
+- The panel's `subagents` card lists the three newest idle implementers with their context, `began` and the cheaper choice.
 
 ## Levels and actions
 
@@ -86,7 +86,7 @@
 - Margins, in points: `pace_5h_margin` (10), `pace_7d_margin` (5), `context_margin` (0). Each pace margin is below `pace_warm_at`.
 - Other: `pace_warmup_percent` (10, below 100), `reset_jitter_minutes` (5), `wake_delay_seconds` (60).
 - A value out of range stops headroom from loading, and names the field.
-- `agents_note` (default `true`): the resume note, the `⟲` segment and the full-view block. Off: none of them; headroom still records implementers.
+- `agents_note` (default `true`): the resume note, the `⟲` segment and the panel's subagents card. Off: none of them; headroom still records implementers.
 - `wake_at` (default 75): when the 5-hour window passes this percent, headroom sends a prompt with a fresh reading at the window's reset. `0` turns it off. The range is 0 to 100.
 
 ## Upgrade from 0.x
