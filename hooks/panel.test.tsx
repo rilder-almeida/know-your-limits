@@ -401,6 +401,32 @@ describe('agentsCard', () => {
   })
 })
 
+describe('bold', () => {
+  test('[Success] When: a card or the compact row is drawn ; Should: draw only the card heading bold', () => {
+    for (const row of [
+      { name: '[Success] When: the 5h card is drawn ; Should: draw only 5h window bold', rows: windowCard(hot, readingsAt(HOT, ZERO), 34), bold: ['5h window'] },
+      { name: '[Success] When: the 7d card is drawn ; Should: draw only 7d window bold', rows: windowCard(week, readingsAt(WEEK, ZERO), 34), bold: ['7d window'] },
+      {
+        name: '[Success] When: a card has no history ; Should: draw only its heading with (no history) bold',
+        rows: windowCard({ ...warming, projection: null }, readingsAt(WARMING, ZERO), 34),
+        bold: ['5h window (no history)'],
+      },
+      { name: '[Success] When: the this session card is drawn ; Should: draw only this session bold', rows: sessionCard(panel(SESSION, FRESH), 34), bold: ['this session'] },
+      {
+        name: '[Success] When: the subagents card is drawn ; Should: draw only subagents bold',
+        rows: agentsCard({ ...input(52, []), implementers: { a2: IMPL, a1: FIX } }, 34),
+        bold: ['subagents'],
+      },
+      { name: '[Success] When: the compact row is drawn ; Should: draw nothing bold', rows: [compact(EVERY_BURST)], bold: [] },
+    ] satisfies { name: string; rows: Span[][]; bold: string[] }[]) {
+      expect(
+        row.rows.flatMap(spans => spans.filter(span => span.isBold === true).map(span => span.text)),
+        row.name,
+      ).toEqual(row.bold)
+    }
+  })
+})
+
 const category = (id: ContextCategory['id'], kind: ContextCategory['kind'], tokens: number): ContextCategory => ({
   ...(id === undefined ? {} : { id }),
   name: id ?? 'other',
@@ -562,6 +588,19 @@ describe('HELP', () => {
       undefined,
       undefined,
       undefined,
+    ])
+  })
+
+  test('[Success] When: the help is drawn ; Should: draw the title and the section headings bold, and nothing else', () => {
+    expect(HELP(FIRE).flatMap(row => row.filter(span => span.isBold === true).map(span => span.text))).toEqual([
+      'help                       [h]',
+      'bar',
+      'card',
+      'row',
+      'marks',
+      'levels',
+      'keys',
+      'settings',
     ])
   })
 

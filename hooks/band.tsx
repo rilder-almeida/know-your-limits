@@ -25,8 +25,8 @@ export type BandInput = {
   offset: (ms: number) => number
 }
 
-/** A run of text in one color; no color draws in the default text color. */
-export type Span = { text: string; color?: Color }
+/** A run of text in one color, bold when `isBold` is true; no color draws in the default text color. */
+export type Span = { text: string; color?: Color; isBold?: boolean }
 
 /** A window's pace with what exists only with it: its level, the bound that ends the level and the reset time in milliseconds. */
 export type Pace = { value: number; level: LevelName | 'ok'; range: string; reset: number }
@@ -163,7 +163,7 @@ export const GLYPHS: readonly string[] = ['●', '○', '│', '▲', '▼', '�
 /** The columns a drawn string takes, counted in code points. */
 export const width = (text: string): number => [...text].length
 
-/** Cuts a row to at most `columns` columns, keeping each span's color and ending a cut row with `…`. */
+/** Cuts a row to at most `columns` columns, keeping each span's color and boldness and ending a cut row with `…`. */
 export const fit = (spans: readonly Span[], columns: number): Span[] => {
   if (width(plain(spans)) <= columns) {
     return [...spans]

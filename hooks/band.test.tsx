@@ -1168,6 +1168,12 @@ describe('fit', () => {
         expected: [{ text: 'abc…', color: 'error' }],
       },
       {
+        name: '[Success] When: a bold span is cut ; Should: keep it bold',
+        spans: [{ text: 'abcd', isBold: true }, { text: 'efgh' }],
+        columns: 3,
+        expected: [{ text: 'ab…', isBold: true }],
+      },
+      {
         name: '[Success] When: the width is 1 ; Should: give …',
         spans: ROW,
         columns: 1,

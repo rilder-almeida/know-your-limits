@@ -118,7 +118,7 @@ export const windowCard = (one: WindowReading, readings: Readings, columns: numb
         color: COLORS[one.pace?.level ?? 'ok'],
       })
   const rows: Span[][] = [
-    [{ text: `${one.label} window${isBare ? ' (no history)' : ''}` }],
+    [{ text: `${one.label} window${isBare ? ' (no history)' : ''}`, isBold: true }],
     [...drawn, { text: `  ${one.isReset ? '--' : `${one.limit.percentUsed}%`}` }],
     fact('level', levelOf(one, readings)),
     fact('at reset', { text: one.projection === null ? '--' : `→${Math.round(one.projection.atReset)}%` }),
@@ -156,7 +156,7 @@ export const sessionCard = (input: PanelInput, columns: number): Span[][] => {
   const { figure } = input.readings.context
   const recache = input.readings.main.cache?.recacheTokens ?? null
   const rows: Span[][] = [
-    [{ text: 'this session' }],
+    [{ text: 'this session', isBold: true }],
     [
       ...bar(cellsOf(columns), { used: figure?.percent ?? 0, atReset: null, mark: null, color: COLORS[figure?.level ?? 'ok'] }),
       { text: `  ${figure === null ? 'n/a' : `${figure.percent}%`}` },
@@ -189,7 +189,7 @@ export const agentsCard = (band: BandInput, columns: number): Span[][] => {
     ]
   })
 
-  return [[{ text: 'subagents' }], ...rows].map(row => fit(row, columns))
+  return [[{ text: 'subagents', isBold: true }], ...rows].map(row => fit(row, columns))
 }
 
 /** Where a fresh session starts: the breakdown's used rows but the messages, summed, and their share of the window it measures against; null with no breakdown. */
@@ -210,9 +210,9 @@ const item = (sample: string, color: Color | undefined, text: string): Span[] =>
 
 /** The help section's rows: the legend of every glyph and sample, each sample in the color it has on screen, the burst sample drawn as `symbol`. */
 export const HELP = (symbol: string): Span[][] => [
-  [{ text: 'help                       [h]' }],
+  [{ text: 'help                       [h]', isBold: true }],
   [],
-  [{ text: 'bar' }],
+  [{ text: 'bar', isBold: true }],
   item('▰▰▰', COLORS.warm, 'used'),
   item('▰▰▰', 'subtle', 'where this pace ends'),
   item('▰▰▰', 'error', 'this pace runs out'),
@@ -220,10 +220,10 @@ export const HELP = (symbol: string): Span[][] => [
   item('◆', undefined, 'time gone in the window'),
   item('→78%', undefined, 'use at the reset'),
   [],
-  [{ text: 'card' }],
+  [{ text: 'card', isBold: true }],
   item('fresh', undefined, 'where new sessions start'),
   [],
-  [{ text: 'row' }],
+  [{ text: 'row', isBold: true }],
   item('●●○○', COLORS.warm, 'context level'),
   item('│', 'subtle', 'splits context, windows'),
   item('▲12%', COLORS.ok, 'faster than lasts'),
@@ -237,12 +237,12 @@ export const HELP = (symbol: string): Span[][] => [
   item('--', COLORS.ok, 'reset, no reading'),
   item('n/a', COLORS.ok, 'warming up, no level yet'),
   [],
-  [{ text: 'marks' }],
+  [{ text: 'marks', isBold: true }],
   item('·', undefined, 'none, or between items'),
   item('…', undefined, 'cut to fit'),
   item('▸ ▾', undefined, 'section closed, open'),
   [],
-  [{ text: 'levels' }],
+  [{ text: 'levels', isBold: true }],
   [
     { text: 'ok', color: COLORS.ok },
     { text: '  ' },
@@ -253,12 +253,12 @@ export const HELP = (symbol: string): Span[][] => [
     { text: 'full / over', color: COLORS.full },
   ],
   [],
-  [{ text: 'keys' }],
+  [{ text: 'keys', isBold: true }],
   item('s', undefined, 'summary'),
   item('h', undefined, 'help'),
   item('Esc', undefined, 'close'),
   [],
-  [{ text: 'settings' }],
+  [{ text: 'settings', isBold: true }],
   item('/config', undefined, 'rows named headroom'),
 ]
 
