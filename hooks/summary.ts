@@ -1,3 +1,4 @@
+import { thousands } from './agents'
 import type { ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import { duration } from './forecast'
@@ -36,8 +37,6 @@ const perHour = (rate: number): string => {
 
   return value >= 10 ? String(Math.round(value)) : String(Math.round(value * 10) / 10)
 }
-
-const thousands = (tokens: number): string => `${Math.round(tokens / 1000)}k`
 
 const ending = ({ projection }: WindowReading): string => (projection === null ? '' : `, ending near ${Math.round(projection.atReset)}%`)
 

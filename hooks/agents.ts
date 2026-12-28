@@ -34,7 +34,8 @@ export const refresh = (prev: Implementer, info: AgentInfo, now: number): Implem
   reportedAt: now,
 })
 
-const thousands = (tokens: number): string => `${Math.round(tokens / 1000)}k`
+/** A token count in thousands, rounded: `150k`. */
+export const thousands = (tokens: number): string => `${Math.round(tokens / 1000)}k`
 
 const warmUntil = (deadline: number | null, now: number): number | null =>
   deadline !== null && deadline > now ? deadline : null
