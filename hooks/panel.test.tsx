@@ -131,6 +131,15 @@ describe('windowCard', () => {
         bar: [{ text: used(13), color: 'claude' }, { text: '◆' }, { text: used(5), color: 'error' }, { text: '  75%' }],
       },
       {
+        name: '[Success] When: under ten minutes past the hour are gone in the 5h window ; Should: pad the minutes to two digits',
+        one: hot,
+        now: HOT_RESET - 235 * MIN,
+        offset: ZERO,
+        columns: 34,
+        expected: ['5h window', `${used(5)}◆${used(18)}  75%`, 'level     hot · +58% pace', 'at reset  →122%', 'runs out  13:05', 'gone      1h05 of 5h', 'resets    16:10'],
+        bar: [{ text: used(5), color: 'claude' }, { text: '◆' }, { text: used(12), color: 'claude' }, { text: used(6), color: 'error' }, { text: '  75%' }],
+      },
+      {
         name: '[Success] When: the 7d window lasts to a reset on another day ; Should: draw the day of the window and the weekday of the reset',
         one: week,
         now: WEEK,
