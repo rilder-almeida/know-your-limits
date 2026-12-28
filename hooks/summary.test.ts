@@ -265,7 +265,7 @@ describe('summary', () => {
       offset: () => 0,
       main: { status: 'idle', cache: null },
       context: { figure: null, isBurst: false, rise: null },
-      windows: [{ limit, label: 'spend_limit', isKnown: false, isReset: false, warmsUntil: null, projection: null, pace: { value: 12, level: 'ok', range: '<20%', reset: NOW + HOUR }, out: null, isBurst: false, burst: null }],
+      windows: [{ limit, label: 'spend_limit', isKnown: false, resetAt: null, warmsUntil: null, projection: null, pace: { value: 12, level: 'ok', range: '<20%', reset: NOW + HOUR }, out: null, isBurst: false, burst: null }],
     }
 
     expect(summary(readings)).toBe('')
@@ -291,7 +291,7 @@ describe('summary of the design examples', () => {
     limit: { kind: 'five_hour', percentUsed: 0, resetsAt: at(HOUR) },
     label: '5h',
     isKnown: true,
-    isReset: false,
+    resetAt: null,
     warmsUntil: null,
     projection: null,
     pace: null,
@@ -327,7 +327,7 @@ describe('summary of the design examples', () => {
           offset: () => 0,
           main: IDLE,
           context: NONE,
-          windows: [window({ isReset: true, limit: { kind: 'five_hour', percentUsed: 30, resetsAt: new Date(Date.UTC(2026, 10, 25, 16, 10)).toISOString() } })],
+          windows: [window({ resetAt: Date.UTC(2026, 10, 25, 16, 10), limit: { kind: 'five_hour', percentUsed: 30, resetsAt: new Date(Date.UTC(2026, 10, 25, 16, 10)).toISOString() } })],
         },
         expected: 'The 5h window reset at 16:10, with no reading since.',
       },

@@ -24,6 +24,7 @@ headroom also tells Claude, at each subagent report, whether it costs less to re
 - [The burst symbol and its font](#the-burst-symbol-and-its-font)
 - [The run-out forecast](#the-run-out-forecast)
 - [The `/headroom` command](#the-headroom-command)
+- [The status tool](#the-status-tool)
 - [Reset timer](#reset-timer)
 - [The shared state file](#the-shared-state-file)
 - [Claude Code settings that change the numbers](#claude-code-settings-that-change-the-numbers)
@@ -176,7 +177,7 @@ Each number has three levels above `ok`. Each level has a threshold and an actio
 | `none` | The band only. | Nothing. | Always. |
 | `alert` | The band only. | One line about the level. | The level changes. |
 | `ask` | A question before the next tool call. | The tool result, or a refusal after a `Block` answer. | The level changes. |
-| `block` | The band only. | A refusal for every tool call. | The level changes. |
+| `block` | The band only. | A refusal for every tool call but `headroom_status`. | The level changes. |
 
 If two levels are active, the most severe action counts. No level uses `block` by default.
 
@@ -220,12 +221,12 @@ You set `pace_over_action` to `block`, and the 5-hour pace goes above +100%. Cla
 headroom: 5h pace over +104%, out in 20m: start nothing new, finish the current step, then pause
 ```
 
-Claude can still answer in text, but it cannot read, edit or run commands. When the level goes down, tools run again.
+Claude can still answer in text and call [`headroom_status`](#the-status-tool), but it cannot read, edit or run commands. When the level goes down, tools run again.
 
 ### Limits of `ask` and `block`
 
 - They act on tool calls in the main session. They do not stop a subagent that already runs.
-- They never stop a question that Claude asks you.
+- They never stop a question that Claude asks you, or the [status tool](#the-status-tool).
 - If headroom itself fails while tools are blocked, it keeps them blocked. Claude then gets this line:
 
   ```
@@ -324,7 +325,7 @@ The compact row shows `⟲ <4m` for the newest idle implementer while its cache 
 
 The panel's `subagents` card shows the three newest idle implementers, warm or cold, with the cheaper choice for each. A label longer than 15 characters is cut.
 
-To turn off the note, the segment and the `subagents` card, set `agents_note` to `false`. headroom still records the implementers.
+To turn off the note, the segment, the `subagents` card and the implementers in the status tool, set `agents_note` to `false`. headroom still records the implementers.
 
 ## The burst symbol and its font
 
@@ -362,6 +363,29 @@ context  52%  warm <65%
 
 Context is warm at 52%. The 5h window is ok at +12% pace and runs out 32m before its reset, at 13:44. The 7d window is warm at +39% pace and runs out 1d 23h before its reset, on Saturday at 07:41, so 5h is the tighter limit now.
 ```
+
+## The status tool
+
+Claude can read the current state with a tool, `headroom_status`. The tool takes no input and changes nothing. Its description tells Claude to call it at three moments:
+
+- before Claude dispatches subagents
+- at each stop point while the context level is above `ok`
+- before Claude chooses between a resumed subagent and a fresh one
+
+The answer gives one line for each subject:
+
+```
+context: 67% used, level hot, next level full at 75%
+5h window: 75% used, 109% projected at the reset, pace +37%, level warm, runs out in 1h08 (15:44), resets in 1h34 (16:10)
+7d window: 31% used, 81% projected at the reset, pace -27%, level ok, lasts to its reset, resets in 4d 8h (Saturday at 22:36)
+session cache: active, 1h lifetime, 187k to write again once cold
+fresh session: starts at 6% (63k)
+idle implementers: none
+```
+
+The reading is always the reading of the main session. A subagent that calls the tool gets the same reading. The answer lists every idle implementer, with the same line as [the note on each report](#the-note-on-each-report). Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. With `agents_note` set to `false`, the answer leaves out the implementers.
+
+`ask` and `block` never stop this tool, and Claude Code asks for no permission before it runs. To remove the tool, add `mcp__headroom__headroom_status` to the `deny` list of your Claude Code permissions.
 
 ## Reset timer
 
@@ -502,7 +526,7 @@ The other fields tune the bursts, the margins, the reset timer and the subagent 
 | `reset_jitter_minutes` | 5 | How far apart two reset times can be and still name the same window. |
 | `wake_delay_seconds` | 60 | How long after the 5-hour reset the reset timer wakes the session. |
 | `wake_at` | 75 | 0 to 100. 0 turns the timer off. See [Reset timer](#reset-timer). |
-| `agents_note` | `true` | Whether headroom adds the resume note to subagent reports and shows idle implementers on the band. See [Subagents](#subagents). |
+| `agents_note` | `true` | Whether headroom adds the resume note to subagent reports and shows idle implementers on the band, in the panel and in `headroom_status`. See [Subagents](#subagents). |
 
 If a value is out of range, headroom does not load and names the field.
 

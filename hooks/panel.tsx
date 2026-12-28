@@ -73,8 +73,8 @@ const gone = (one: WindowReading, elapsed: number): string => {
 }
 
 const levelOf = (one: WindowReading, readings: Readings): Span => {
-  if (one.isReset) {
-    return { text: `reset at ${clock(Date.parse(one.limit.resetsAt ?? ''), readings)}` }
+  if (one.resetAt !== null) {
+    return { text: `reset at ${clock(one.resetAt, readings)}` }
   }
 
   if (one.pace !== null) {
@@ -85,7 +85,7 @@ const levelOf = (one: WindowReading, readings: Readings): Span => {
 }
 
 const runsOut = (one: WindowReading, readings: Readings): string => {
-  if (one.isReset) {
+  if (one.resetAt !== null) {
     return '·'
   }
 
@@ -100,7 +100,7 @@ const runsOut = (one: WindowReading, readings: Readings): string => {
 export const windowCard = (one: WindowReading, readings: Readings, columns: number): Span[][] => {
   const timing = timingOf(one.limit, readings.now)
   const isBare = one.warmsUntil !== null && one.projection === null
-  const drawn = one.isReset
+  const drawn = one.resetAt !== null
     ? bar(cellsOf(columns), { used: 0, atReset: null, mark: null, color: 'subtle' })
     : bar(cellsOf(columns), {
         used: one.limit.percentUsed,
@@ -110,7 +110,7 @@ export const windowCard = (one: WindowReading, readings: Readings, columns: numb
       })
   const rows: Span[][] = [
     [{ text: `${one.label} window${isBare ? ' (no history)' : ''}`, isBold: true }],
-    [...drawn, { text: `  ${one.isReset ? '--' : `${one.limit.percentUsed}%`}` }],
+    [...drawn, { text: `  ${one.resetAt !== null ? '--' : `${one.limit.percentUsed}%`}` }],
     fact('level', levelOf(one, readings)),
     fact('at reset', { text: one.projection === null ? '--' : `→${Math.round(one.projection.atReset)}%` }),
     fact('runs out', { text: runsOut(one, readings) }),

@@ -31,12 +31,12 @@ export type Span = { text: string; color?: Color; isBold?: boolean }
 /** A window's pace with what exists only with it: its level, the bound that ends the level and the reset time in milliseconds. */
 export type Pace = { value: number; level: LevelName | 'ok'; range: string; reset: number }
 
-/** One window's reading at the band's time: its label, reset state, projection, pace, run-out (now at 100% used, for a known window whose reset lies ahead within the window's length) and burst, with, while its burst is on and a rate is known, the burst rate and the lookback it spans in milliseconds. */
+/** One window's reading at the band's time: its label, the reset time once it has passed (null while the window has not reset), projection, pace, run-out (now at 100% used, for a known window whose reset lies ahead within the window's length) and burst, with, while its burst is on and a rate is known, the burst rate and the lookback it spans in milliseconds. */
 export type WindowReading = {
   limit: Limit
   label: string
   isKnown: boolean
-  isReset: boolean
+  resetAt: number | null
   warmsUntil: number | null
   projection: Projection | null
   pace: Pace | null
@@ -78,7 +78,7 @@ const windowReading = (band: BandInput, limit: Limit): WindowReading => {
     limit,
     label: known?.label ?? limit.kind,
     isKnown: known !== undefined,
-    isReset: reset <= now,
+    resetAt: reset <= now ? reset : null,
     warmsUntil: warmLeft > 0 ? now + warmLeft : null,
     projection,
     pace:
@@ -198,7 +198,7 @@ const context = ({ figure, isBurst }: ContextReading) => ({
 const arrowOf = (pace: Pace): string => `${pace.value < 0 ? '▼' : '▲'}${Math.abs(pace.value)}%${MARKS[pace.level]}`
 
 const paceSpan = (one: WindowReading): Span => {
-  if (one.isReset) {
+  if (one.resetAt !== null) {
     return { text: '--', color: COLORS.ok }
   }
 
@@ -253,7 +253,7 @@ export const compact = (band: BandInput): Span[] => {
 const pct = (value: number): string => `${value}%`.padEnd(5)
 
 const windowLine = (one: WindowReading): string => {
-  if (one.isReset) {
+  if (one.resetAt !== null) {
     return `${one.label} reset, no reading since`
   }
 

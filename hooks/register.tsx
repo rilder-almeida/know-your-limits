@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentStatus, ElementConstructor, EngineInterface, Register, SessionPromptCache, SessionUsage, TextProps } from 'claude-code'
+import type { AgentInfo, AgentStatus, ElementConstructor, EngineInterface, Register, SessionPromptCache, SessionUsage, TextProps } from 'claude-code'
 
 import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Reading, Samples, Sections } from '../types'
-import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestIdle, notesOf, refresh } from './agents'
+import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestFirst, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
 import { compact, fit, readingsOf, report } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
@@ -12,6 +12,7 @@ import { duration, isSameReset } from './forecast'
 import { freshOf, panelRows } from './panel'
 import { commitShared, pathsOf, readHistory, tenth } from './state'
 import type { Derived, Paths, SessionEntry, Shared } from './state'
+import { status } from './status'
 import { clockAt } from './summary'
 import {
   atLeast,
@@ -92,6 +93,12 @@ const bandOf = async ($: EngineInterface, config: Ladders, last: Reading | null)
 const cacheFrom = (cache: SessionPromptCache | undefined): MainSession['cache'] =>
   cache === undefined ? null : { isWarm: cache.isWarm, expiresAt: cache.expiresAt ?? null, ttl: cache.ttl, recacheTokens: cache.recacheTokens ?? null }
 
+const liveBandOf = async ($: EngineInterface, config: Ladders, usage: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'>): Promise<BandInput> => {
+  const band = await bandOf($, config, readingOf(usage))
+
+  return { ...band, main: { ...band.main, cache: cacheFrom(usage.promptCache) } }
+}
+
 const keepMain = async ($: EngineInterface, change: Partial<MainSession>): Promise<boolean> => {
   try {
     const was = await read($, main)
@@ -166,7 +173,7 @@ const wake = async ($: EngineInterface, config: Ladders) => {
     return
   }
 
-  const fresh = report(await bandOf($, config, readingOf(usage)))
+  const fresh = report(await liveBandOf($, config, usage))
 
   const submitted = await $.prompt.submit({ text: `headroom: the 5h window reset. Fresh reading:\n${fresh}` })
 
@@ -546,11 +553,7 @@ const shareNow = async (
   }
 
   written.set(id, known)
-  const usage = await $.session.usage({ breakdown: 'summary' }).catch((error: unknown) => {
-    $.ui.log(`${BREAKDOWN_NOTE}: ${String(error)}`, { to: 'debug' })
-
-    return $.session.usage()
-  })
+  const usage = await usageWithBreakdown($)
   const stamp = new Date(now).toISOString()
   const session: SessionEntry = {
     pid: known.pid,
@@ -685,6 +688,15 @@ const begin = async ($: EngineInterface, id: string) => {
 
 const DONE: readonly AgentStatus[] = ['idle', 'completed', 'failed', 'killed']
 
+const restingOf = (all: Implementers, listed: readonly AgentInfo[], reporter?: string): Implementers =>
+  Object.fromEntries(
+    Object.entries(idleOf(all)).filter(([key]) => {
+      const listedAs = listed.find(other => other.id === key)?.status
+
+      return key === reporter || listedAs === undefined || DONE.includes(listedAs)
+    }),
+  )
+
 const notesFor = async ($: EngineInterface, id: string): Promise<string> => {
   const listed = await $.agent.list()
   const now = await $.clock.now()
@@ -698,15 +710,8 @@ const notesFor = async ($: EngineInterface, id: string): Promise<string> => {
 
     return { ...prev, [id]: info === undefined ? { ...mine, reportedAt: now } : refresh(mine, info, now) }
   })
-  const idle: Implementers = Object.fromEntries(
-    Object.entries(idleOf(all)).filter(([key]) => {
-      const status = listed.find(other => other.id === key)?.status
 
-      return key === id || status === undefined || DONE.includes(status)
-    }),
-  )
-
-  return notesOf(idle, now, ms => clockAt(ms, now, offset))
+  return notesOf(restingOf(all, listed, id), now, ms => clockAt(ms, now, offset))
 }
 
 let ticking: { cancel: () => void } | null = null
@@ -820,6 +825,23 @@ const take = async ($: EngineInterface): Promise<string | null> => {
   })
 
   return taken
+}
+
+const STATUS_TOOL = 'mcp__headroom__headroom_status'
+
+const usageWithBreakdown = ($: EngineInterface): Promise<SessionUsage> =>
+  $.session.usage({ breakdown: 'summary' }).catch((error: unknown) => {
+    $.ui.log(`${BREAKDOWN_NOTE}: ${String(error)}`, { to: 'debug' })
+
+    return $.session.usage()
+  })
+
+const statusNow = async ($: EngineInterface, config: Ladders): Promise<string> => {
+  const usage = await usageWithBreakdown($)
+  const band = await liveBandOf($, config, usage)
+  const idle = config.agentsNote ? newestFirst(restingOf(band.implementers, await $.agent.list())) : []
+
+  return status(band, freshOf(usage.context.breakdown), idle)
 }
 
 const PANE = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true } as const
@@ -953,6 +975,17 @@ export const register: Register = (on, options) => {
       description: 'Show context, rate-limit windows, pace and run-out time',
     })
 
+    await $.tool
+      .register({
+        name: 'headroom_status',
+        description:
+          "Returns headroom's current reading of the main session: context level, pace and run-out of the 5h and 7d rate-limit windows, session cache, where a fresh session starts, and whether to resume each idle subagent that edited files. Read-only, no input. Call it before dispatching subagents, at each stop point while the context level is above ok, and before choosing between resuming a subagent and starting a fresh one.",
+        isDeferred: false,
+      })
+      .catch((error: unknown) => {
+        $.ui.log(`headroom: the status tool could not be registered: ${String(error)}`, { to: 'debug' })
+      })
+
     await rearm($, config)
     heartbeat($, config)
 
@@ -1003,7 +1036,7 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
-    if (e.tool === 'AskUserQuestion' || e.agentId !== undefined) {
+    if (e.tool === 'AskUserQuestion' || e.tool === STATUS_TOOL || e.agentId !== undefined) {
       return next(e)
     }
 
@@ -1093,6 +1126,17 @@ export const register: Register = (on, options) => {
 
     return next(e)
   })
+
+  on('tool.call', { tool: STATUS_TOOL }, $ =>
+    enqueue(() => statusNow($, config)).then(
+      result => ({ result }),
+      (error: unknown) => {
+        $.ui.log(`headroom: the status tool could not read the session: ${String(error)}`, { to: 'debug' })
+
+        return { deny: `headroom: the session could not be read: ${String(error)}` }
+      },
+    ),
+  )
 
   on('tool.call', { tool: 'SendMessage' }, async ($, e, next) => {
     const result = await next(e)
@@ -1227,6 +1271,6 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'headroom' }, $ =>
-    enqueue(async () => ((await openPane($)) ? {} : { text: report(await bandOf($, config, readingOf(await $.session.usage()))), isTextDisplayOnly: true as const })),
+    enqueue(async () => ((await openPane($)) ? {} : { text: report(await liveBandOf($, config, await $.session.usage())), isTextDisplayOnly: true as const })),
   )
 }
