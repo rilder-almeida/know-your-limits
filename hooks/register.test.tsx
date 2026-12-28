@@ -790,12 +790,12 @@ describe('the panel', () => {
     await measure(10)
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary [s]', '▸ help [h]'])
+    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary', '▸ help'])
     await pane.press({ key: 'summary' })
     await pane.press({ key: 'help' })
     const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text)
 
-    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▾ summary [s]', '▾ help [h]'])
+    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▾ summary', '▾ help'])
     expect([store.summary, store.help]).toEqual([true, true])
     expect(texts[0]).toBe('headroom')
     expect(texts.indexOf('help                       [h]')).toBeLessThan(texts.indexOf('this session'))
@@ -810,11 +810,11 @@ describe('the panel', () => {
     await measure(10)
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-    expect(await labelOf(pane, 'summary')).toBe('▸ summary [s]')
+    expect(await labelOf(pane, 'summary')).toBe('▸ summary')
     await pane.press({ key: 'summary' })
     await pane.press({ key: 'summary' })
 
-    expect([await labelOf(pane, 'summary'), store.summary]).toEqual(['▸ summary [s]', false])
+    expect([await labelOf(pane, 'summary'), store.summary]).toEqual(['▸ summary', false])
     expect(await pane.find({ type: 'Text', text: 'Context is ok at 10%.' })).toBeUndefined()
     await pane.unmount()
   })
@@ -825,11 +825,11 @@ describe('the panel', () => {
     await measure(10)
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
-    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary [s]', '▸ help [h]'])
+    expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary', '▸ help'])
 
     for (const row of [
-      { name: '[Fail] When: the summary cannot be stored ; Should: log it and keep the summary open', key: 'summary', label: '▾ summary [s]', log: 'headroom: the summary section could not be stored: HooksError: headroom: $.store.set: disk full' },
-      { name: '[Fail] When: the help cannot be stored ; Should: log it and keep the help open', key: 'help', label: '▾ help [h]', log: 'headroom: the help section could not be stored: HooksError: headroom: $.store.set: disk full' },
+      { name: '[Fail] When: the summary cannot be stored ; Should: log it and keep the summary open', key: 'summary', label: '▾ summary', log: 'headroom: the summary section could not be stored: HooksError: headroom: $.store.set: disk full' },
+      { name: '[Fail] When: the help cannot be stored ; Should: log it and keep the help open', key: 'help', label: '▾ help', log: 'headroom: the help section could not be stored: HooksError: headroom: $.store.set: disk full' },
     ]) {
       const seen = logs.length
 
@@ -850,17 +850,17 @@ describe('the panel', () => {
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
     for (const row of [
-      { name: '[Success] When: summary is stored open ; Should: open the summary only', stored: { summary: true }, refused: [], labels: ['▾ summary [s]', '▸ help [h]'], logs: [] },
+      { name: '[Success] When: summary is stored open ; Should: open the summary only', stored: { summary: true }, refused: [], labels: ['▾ summary', '▸ help'], logs: [] },
       {
         name: '[Fail] When: both reads fail ; Should: log each and keep both as they were',
         stored: { help: true },
         refused: ['summary', 'help'],
-        labels: ['▾ summary [s]', '▸ help [h]'],
+        labels: ['▾ summary', '▸ help'],
         logs: ['headroom: the summary section could not be read: HooksError: headroom: $.store.get: store down', 'headroom: the help section could not be read: HooksError: headroom: $.store.get: store down'],
       },
-      { name: '[Success] When: summary is stored closed and help open ; Should: close the summary and open the help', stored: { summary: false, help: true }, refused: [], labels: ['▸ summary [s]', '▾ help [h]'], logs: [] },
-      { name: '[Success] When: help is stored open ; Should: open the help only', stored: { help: true }, refused: [], labels: ['▸ summary [s]', '▾ help [h]'], logs: [] },
-      { name: '[Success] When: nothing is stored ; Should: close both', stored: {}, refused: [], labels: ['▸ summary [s]', '▸ help [h]'], logs: [] },
+      { name: '[Success] When: summary is stored closed and help open ; Should: close the summary and open the help', stored: { summary: false, help: true }, refused: [], labels: ['▸ summary', '▾ help'], logs: [] },
+      { name: '[Success] When: help is stored open ; Should: open the help only', stored: { help: true }, refused: [], labels: ['▸ summary', '▾ help'], logs: [] },
+      { name: '[Success] When: nothing is stored ; Should: close both', stored: {}, refused: [], labels: ['▸ summary', '▸ help'], logs: [] },
     ] satisfies { name: string; stored: Record<string, unknown>; refused: string[]; labels: string[]; logs: string[] }[]) {
       const seen = logs.length
 

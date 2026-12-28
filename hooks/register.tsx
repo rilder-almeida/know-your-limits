@@ -1209,9 +1209,9 @@ export const register: Register = (on, options) => {
           )}
         </Box>
         <Box key="pane-footer" flexDirection="row">
-          <Button key="summary" hotkey="s" plain label={`${open.summary ? '▾' : '▸'} summary [s]`} onPress={() => flip($, 'summary')} />
+          <Button key="summary" hotkey="s" plain label={`${open.summary ? '▾' : '▸'} summary`} onPress={() => flip($, 'summary')} />
           <Text wrap="truncate-end">{'   '}</Text>
-          <Button key="help" hotkey="h" plain label={`${open.help ? '▾' : '▸'} help [h]`} onPress={() => flip($, 'help')} />
+          <Button key="help" hotkey="h" plain label={`${open.help ? '▾' : '▸'} help`} onPress={() => flip($, 'help')} />
         </Box>
       </Box>
     )
