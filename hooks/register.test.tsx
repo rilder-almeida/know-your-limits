@@ -3622,12 +3622,12 @@ describe('the fresh figure in the shared file', () => {
     expect(about(logs, SHARED)).toEqual([])
   })
 
-  test('[Fail] When: the breakdown is absent or its read fails ; Should: write fresh null and keep the entry', async ($, on) => {
+  test('[Success] When: the breakdown is absent, read at a beat, or its read fails ; Should: write fresh null or the new figure and keep the entry', async ($, on) => {
     const files: Files = {}
     const { live, clock, logs } = await sharing($, on, files)
 
     for (const row of [
-      { name: '[Fail] When: the breakdown is absent ; Should: write fresh null', breakdown: undefined, isDown: false, aliveAt: NOW + MINUTE, fresh: null, logs: [] },
+      { name: '[Success] When: the breakdown is absent ; Should: write fresh null and log nothing', breakdown: undefined, isDown: false, aliveAt: NOW + MINUTE, fresh: null, logs: [] },
       {
         name: '[Fail] When: the breakdown read fails at a write ; Should: write fresh null, keep startedAt and log one line',
         breakdown: PROBE,
