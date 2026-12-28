@@ -472,7 +472,7 @@ headroom reads every number from Claude Code, so some Claude Code settings chang
 | `CLAUDE_CONFIG_DIR` | The folder of the shared state file. |
 | `cleanupPeriodDays` | headroom removes from the shared file a session whose last heartbeat is older than this number of days. |
 
-The `fresh` row divides by the window that `/context` measures against. With auto-compact on, that can be the compaction window, so `fresh` and the context bar can stand on two different bases.
+The `fresh` row divides by the window that `/context` measures against. When `autoCompactWindow` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets a compaction window, `/context` measures against that window, also with auto-compact off. Then `fresh` and the context bar stand on two different bases.
 
 ## Configuration
 
