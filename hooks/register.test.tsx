@@ -544,6 +544,17 @@ test('the band always shows, above the rows beneath it', async ($, on) => {
   }
 })
 
+test('[Success] When: the band is narrower than the compact row ; Should: cut the row and end it with …', async ($, on) => {
+  const { measure } = await harness($, on)
+
+  await measure(10)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 6 } })
+
+  expect(await band.find({ type: 'Text', text: '●…' })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: '●○○○' })).toBeUndefined()
+  await band.unmount()
+})
+
 test('the details button toggles the full view', async ($, on) => {
   const { measure } = await harness($, on)
 
