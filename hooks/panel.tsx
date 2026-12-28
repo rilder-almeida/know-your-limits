@@ -212,7 +212,7 @@ export const HELP = (symbol: string): Span[][] => [
   item('→78%', undefined, 'use at the reset'),
   [],
   [{ text: 'card', isBold: true }],
-  item('fresh', undefined, 'where new sessions start'),
+  item('fresh', 'subtle', 'where new sessions start'),
   [],
   [{ text: 'row', isBold: true }],
   item('●●○○', COLORS.warm, 'context level'),

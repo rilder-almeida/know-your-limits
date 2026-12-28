@@ -566,7 +566,7 @@ describe('HELP', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      'subtle',
       undefined,
       undefined,
       'warning',
@@ -812,7 +812,7 @@ describe('glyphs', () => {
     for (const row of [
       { name: '[Success] When: the glyph list is checked ; Should: report no wide glyph', glyphs: GLYPHS, expected: [] },
       { name: '[Success] When: the burst symbol is checked ; Should: report it narrow', glyphs: [FIRE], expected: [] },
-      { name: '[Fail] When: a CJK ideograph is checked ; Should: report it wide', glyphs: ['中'], expected: ['中'] },
+      { name: '[Success] When: a CJK ideograph is checked ; Should: report it wide', glyphs: ['中'], expected: ['中'] },
     ] satisfies { name: string; glyphs: readonly string[]; expected: string[] }[]) {
       const wide = row.glyphs.filter(glyph => WIDE_RANGES.some(([low, high]) => (glyph.codePointAt(0) ?? 0) >= low && (glyph.codePointAt(0) ?? 0) <= high))
 
