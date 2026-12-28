@@ -7,7 +7,7 @@ import { contextRise, lookbackOf, usageRate } from './burst'
 import { duration, projectionOf } from './forecast'
 import type { Projection } from './forecast'
 import { summary } from './summary'
-import { contextHit, isKind, paceOf, rangeOf, stageOf, timingOf, windowHit, windowOf } from './levels'
+import { contextHit, isKind, KINDS, paceOf, rangeOf, stageOf, timingOf, windowHit, windowOf } from './levels'
 import type { Kind, Limit } from './levels'
 
 /** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the main session's state and prompt cache, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
@@ -52,7 +52,7 @@ export type ContextReading = {
   rise: { value: number; calls: number } | null
 }
 
-/** The band's time and local offset, the main session's state and prompt cache, the context reading and one reading per window, in the order the reading lists them. */
+/** The band's time and local offset, the main session's state and prompt cache, the context reading and one reading per window: the known kinds first, 5h then 7d, then any other kind in the order the reading lists them. */
 export type Readings = {
   now: number
   offset: (ms: number) => number
@@ -120,13 +120,15 @@ const contextReading = (band: BandInput): ContextReading => {
   }
 }
 
+const rankOf = (kind: string): number => (isKind(kind) ? KINDS.indexOf(kind) : KINDS.length)
+
 /** Every reading the surfaces draw from, built once from the band's input. */
 export const readingsOf = (band: BandInput): Readings => ({
   now: band.now,
   offset: band.offset,
   main: band.main,
   context: contextReading(band),
-  windows: (band.reading?.rateLimits ?? []).map(limit => windowReading(band, limit)),
+  windows: [...(band.reading?.rateLimits ?? [])].sort((a, b) => rankOf(a.kind) - rankOf(b.kind)).map(limit => windowReading(band, limit)),
 })
 
 const LEFT = 26

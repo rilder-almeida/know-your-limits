@@ -126,6 +126,12 @@ describe('compact', () => {
         expected: '●●○○  │  5h --   7d ▲70%!! ⧗ 2d19h',
         colors: ['warning', 'inactive', 'claude'],
       },
+      {
+        name: '[Success] When: the engine lists 7d before 5h ; Should: draw 5h first',
+        band: input(52, [{ kind: 'seven_day', percentUsed: 44, resetsAt: at(114.82 * HOUR) }, FIVE]),
+        expected: '●●○○  │  5h ▲31%! ⧗ 1h44   7d ▲70%!! ⧗ 2d19h',
+        colors: ['warning', 'warning', 'claude'],
+      },
     ] satisfies { name: string; band: BandInput; expected: string; colors: string[] }[]) {
       const spans = compact(row.band)
       const marks = spans.filter(span => /^[●○▲▼-]/.test(span.text)).map(span => span.color)
@@ -1088,6 +1094,29 @@ describe('readingsOf', () => {
         expected: { now: NOW, offset: ZERO, main: { status: 'idle', cache: null }, context: { figure: null, isBurst: false, rise: null }, windows: [] },
         outs: [],
         atResets: [],
+      },
+      {
+        name: '[Success] When: the engine lists other kinds and 7d before 5h ; Should: give 5h, then 7d, then the other kinds in the engine order',
+        band: input(10, [
+          { kind: 'spend_limit', percentUsed: 30 },
+          { kind: 'seven_day', percentUsed: 20 },
+          { kind: 'opus_week', percentUsed: 40 },
+          { kind: 'five_hour', percentUsed: 10 },
+        ]),
+        expected: {
+          now: NOW,
+          offset: ZERO,
+          main: { status: 'idle', cache: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          windows: [
+            expect.objectContaining({ label: '5h' }),
+            expect.objectContaining({ label: '7d' }),
+            expect.objectContaining({ label: 'spend_limit' }),
+            expect.objectContaining({ label: 'opus_week' }),
+          ],
+        },
+        outs: [null, null, null, null],
+        atResets: [null, null, null, null],
       },
     ] satisfies { name: string; band: BandInput; expected: object; outs: (string | null)[]; atResets: (number | null)[] }[]) {
       const readings = readingsOf(row.band)

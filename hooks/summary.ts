@@ -2,14 +2,11 @@ import { thousands, warmUntil } from './agents'
 import type { ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import { duration } from './forecast'
-import { KINDS } from './levels'
 
 const MIN = 60_000
 const HOUR = 3_600_000
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
-const rankOf = (kind: string): number => KINDS.findIndex(known => known === kind)
 
 const two = (value: number): string => String(value).padStart(2, '0')
 
@@ -110,8 +107,7 @@ const cache = ({ main, now, offset }: Readings): string => {
 
 /** One plain-prose diagnosis of context, the session cache and each window: level, pace, where it ends, run-out against the reset, and any burst. */
 export const summary = (readings: Readings): string => {
-  const parts = [...readings.windows]
-    .sort((a, b) => rankOf(a.limit.kind) - rankOf(b.limit.kind))
+  const parts = readings.windows
     .map(one => part(readings, one))
     .filter((one): one is Part => one !== null)
   const early = parts.filter(one => one.out !== null)
