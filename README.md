@@ -26,6 +26,7 @@ headroom also tells Claude, at each subagent report, whether it costs less to re
 - [The `/headroom` command](#the-headroom-command)
 - [Reset timer](#reset-timer)
 - [The shared state file](#the-shared-state-file)
+- [Claude Code settings that change the numbers](#claude-code-settings-that-change-the-numbers)
 - [Configuration](#configuration)
 - [Upgrade to 1.0.0](#upgrade-to-100)
 - [Development](#development)
@@ -290,7 +291,7 @@ Context is warm at 52%. The session cache stays warm until 15:13. After that, th
 
 An implementer is a subagent that called `Edit`, `Write` or `NotebookEdit` at least once. headroom records only implementers. A reviewer or a search agent gets no line.
 
-For each implementer, headroom records its context in tokens at its first file edit (`began`). This number is the agent's own, and headroom never changes it, also when you resume the agent. At each report of the agent, headroom also records its current context, the time of its last request, and the lifetime of its prompt cache. The prompt cache is the copy of the conversation that the API keeps for a short time, so that a resumed agent costs less. It stays warm for 5 minutes after the last request, or for 1 hour when the request asked for that lifetime.
+For each implementer, headroom records its context in tokens at its first file edit (`began`). This number is the agent's own, and headroom never changes it, also when you resume the agent. At each report of the agent, headroom also records its current context, the time of its last request, and the lifetime of its prompt cache. The prompt cache is the copy of the conversation that the API keeps for a short time, so that a resumed agent costs less. It stays warm for 5 minutes after the last request, or for 1 hour when the request asked for that lifetime. See [Claude Code settings that change the numbers](#claude-code-settings-that-change-the-numbers).
 
 headroom compares the context of the agent with `began`. A fresh agent must read its brief and the code again before it edits, so `began` stands for the cost of a fresh agent on that task.
 
@@ -454,6 +455,24 @@ minute, until its next write.
 
 On Linux, you can also check the process itself:
 `[ "$(awk '{print $22}' /proc/$pid/stat)" = "$procStart" ]`
+
+## Claude Code settings that change the numbers
+
+headroom reads every number from Claude Code, so some Claude Code settings change what it shows.
+
+| Setting | What changes in headroom |
+|---|---|
+| The model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | The context window that the context fill is a share of. At 45%, a 200K window holds 90K tokens, and a 1M window holds 450K. |
+| `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | When Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off. |
+| `promptCacheTtl`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`, `FORCE_PROMPT_CACHING_5M` | How long the cache of the main session stays warm. `↵`, the `cache` row and the shared file show the lifetime that Claude Code reports. |
+| `DISABLE_PROMPT_CACHING` and its forms per model | No prompt cache. `↵` does not show, the `cache` row reads `n/a`, and the summary says nothing about the cache. |
+| `subagentPromptCacheTtl`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` | How long the cache of a subagent stays warm: 5 minutes, or 1 hour with `1h`. The variable wins over the setting. `⟲`, the note and the `subagents` card follow the lifetime of each request. |
+| An API key or a cloud provider in place of a Claude subscription | No rate-limit windows, so only the context level shows. |
+| Usage past the included limit of the plan | Claude Code gives each cache 5 minutes, also where a setting asks for 1 hour. |
+| `CLAUDE_CONFIG_DIR` | The folder of the shared state file. |
+| `cleanupPeriodDays` | headroom removes from the shared file a session whose last heartbeat is older than this number of days. |
+
+The `fresh` row divides by the window that `/context` measures against. With auto-compact on, that can be the compaction window, so `fresh` and the context bar can stand on two different bases.
 
 ## Configuration
 
