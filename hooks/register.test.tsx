@@ -3353,6 +3353,8 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
     writesRefused: 0,
     usageRefused: 0,
     promptCache: undefined as SessionPromptCache | undefined,
+    breakdown: undefined as SessionContextBreakdown | undefined,
+    isBreakdownDown: false,
   }
   const disk = diskOf(files, extra.manifest)
   const { hookEnv = { CLAUDE_PID: '4242' } } = extra
@@ -3409,8 +3411,12 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
 
         return disk['fs.write']($, e, next)
       },
-      'session.usage': () => {
+      'session.usage': (_, e) => {
         counted.usages += 1
+
+        if (e.breakdown !== undefined && live.isBreakdownDown) {
+          return { deny: 'breakdown down' }
+        }
 
         if (live.usageRefused > 0) {
           live.usageRefused -= 1
@@ -3420,7 +3426,14 @@ const sharing = async ($: Engine, on: On, files: Files, extra: Sharing = {}) => 
 
         return live.isUsageDown
           ? { deny: 'usage down' }
-          : { value: { startedAt: live.startedAt, context: { window: 1_000_000, tokens: 300_000, percent: live.percent }, rateLimits: live.limits, promptCache: live.promptCache } }
+          : {
+              value: {
+                startedAt: live.startedAt,
+                context: { window: 1_000_000, tokens: 300_000, percent: live.percent, ...(e.breakdown === undefined || live.breakdown === undefined ? {} : { breakdown: live.breakdown }) },
+                rateLimits: live.limits,
+                promptCache: live.promptCache,
+              },
+            }
       },
       ...extra.over,
     },
@@ -3509,6 +3522,65 @@ test('[Success] When: the context level changes ; Should: write the new level', 
   expect(counted.writes).toBe(2)
   expect(stored(files)?.sessions['sess-1']?.context.level).toBe('warm')
   expect(about(logs, SHARED)).toEqual([])
+})
+
+describe('the fresh figure in the shared file', () => {
+  test('[Success] When: the session writes its entry ; Should: write fresh from the breakdown', async ($, on) => {
+    const files: Files = {}
+    const { measure, live, logs } = await sharing($, on, files)
+
+    live.breakdown = PROBE
+    await measure(30)
+
+    expect(stored(files)?.sessions['sess-1']?.context.fresh).toEqual({ percent: 6, tokens: 63_474 })
+    expect(about(logs, SHARED)).toEqual([])
+  })
+
+  test('[Success] When: only fresh changes ; Should: start no write', async ($, on) => {
+    const files: Files = {}
+    const { measure, live, counted, clock, logs } = await sharing($, on, files)
+
+    live.breakdown = PROBE
+    await measure(30)
+    live.breakdown = { ...PROBE, categories: [...PROBE.categories, usedRow('skills', 40_000)] }
+    await measure(30)
+    const writes = counted.writes
+
+    await clock.advance(MINUTE)
+
+    expect([writes, counted.writes]).toEqual([1, 2])
+    expect(stored(files)?.sessions['sess-1']?.context.fresh).toEqual({ percent: 10, tokens: 103_474 })
+    expect(about(logs, SHARED)).toEqual([])
+  })
+
+  test('[Fail] When: the breakdown is absent or its read fails ; Should: write fresh null and keep the entry', async ($, on) => {
+    const files: Files = {}
+    const { live, clock, logs } = await sharing($, on, files)
+
+    for (const row of [
+      { name: '[Fail] When: the breakdown is absent ; Should: write fresh null', breakdown: undefined, isDown: false, aliveAt: NOW + MINUTE, fresh: null, logs: [] },
+      {
+        name: '[Fail] When: the breakdown read fails at a write ; Should: write fresh null, keep startedAt and log one line',
+        breakdown: PROBE,
+        isDown: true,
+        aliveAt: NOW + 2 * MINUTE,
+        fresh: null,
+        logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
+      },
+      { name: '[Success] When: the breakdown is read at a beat ; Should: write its fresh figure', breakdown: PROBE, isDown: false, aliveAt: NOW + 3 * MINUTE, fresh: { percent: 6, tokens: 63_474 }, logs: [] },
+    ] satisfies { name: string; breakdown: SessionContextBreakdown | undefined; isDown: boolean; aliveAt: number; fresh: SessionEntry['context']['fresh']; logs: string[] }[]) {
+      const seen = logs.length
+
+      live.breakdown = row.breakdown
+      live.isBreakdownDown = row.isDown
+      await clock.advance(MINUTE)
+      const own = stored(files)?.sessions['sess-1']
+
+      expect([own?.aliveAt, own?.startedAt], row.name).toEqual([new Date(row.aliveAt).toISOString(), new Date(NOW - HOUR).toISOString()])
+      expect(own?.context.fresh, row.name).toEqual(row.fresh)
+      expect(about(logs.slice(seen), ['headroom: the context breakdown', ...SHARED]), row.name).toEqual(row.logs)
+    }
+  })
 })
 
 test('[Success] When: the session starts waiting on the person ; Should: write the waiting state', async ($, on) => {

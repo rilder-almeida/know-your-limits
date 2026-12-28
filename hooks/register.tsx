@@ -382,6 +382,7 @@ type Facts = { paths: Paths; pid: number; writer: string }
 class Missing extends Error {}
 
 const NOTE = 'headroom: the shared file'
+const BREAKDOWN_NOTE = 'headroom: the context breakdown could not be read'
 const MINUTE = 60_000
 const DAY = 86_400_000
 
@@ -545,12 +546,17 @@ const shareNow = async (
   }
 
   written.set(id, known)
+  const usage = await $.session.usage({ breakdown: 'summary' }).catch((error: unknown) => {
+    $.ui.log(`${BREAKDOWN_NOTE}: ${String(error)}`, { to: 'debug' })
+
+    return $.session.usage()
+  })
   const stamp = new Date(now).toISOString()
   const session: SessionEntry = {
     pid: known.pid,
     procStart: await procStartOf($, known),
     cwd: await $.session.cwd(),
-    startedAt: new Date((await $.session.usage()).startedAt).toISOString(),
+    startedAt: new Date(usage.startedAt).toISOString(),
     aliveAt: stamp,
     updatedAt: stamp,
     state: mainNow.status,
@@ -559,7 +565,7 @@ const shareNow = async (
       tokens: context.tokens ?? null,
       window: context.window,
       level: view.active.context?.level.name ?? 'ok',
-      fresh: null,
+      fresh: freshOf(usage.context.breakdown),
       burst: view.lit.context?.isOn ?? false,
     },
     cache: cacheOf(mainNow, now),
@@ -875,8 +881,6 @@ const flip = async ($: EngineInterface, name: (typeof SECTIONS)[number]): Promis
     $.ui.log(`headroom: the ${name} section could not be stored: ${String(error)}`, { to: 'debug' })
   })
 }
-
-const BREAKDOWN_NOTE = 'headroom: the context breakdown could not be read'
 
 const row = (Text: ElementConstructor<TextProps>, spans: readonly Span[], key: string) => (
   <Text key={key} wrap="truncate-end">
