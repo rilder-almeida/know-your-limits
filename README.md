@@ -12,6 +12,7 @@ headroom also tells Claude, at each subagent report, whether it costs less to re
 
 - [Install](#install)
 - [Read the band in ten seconds](#read-the-band-in-ten-seconds)
+- [The detail panel](#the-detail-panel)
 - [What headroom watches](#what-headroom-watches)
 - [A session, step by step](#a-session-step-by-step)
 - [Levels](#levels)
@@ -49,7 +50,7 @@ The band appears above the prompt at the next session start. You do not need to 
 2. The rate-limit window: `5h` for 5 hours, `7d` for 7 days.
 3. Pace: `▲` faster than an even spread until the reset, `▼` slower.
 4. Run-out time: how long until this window runs out at the current speed. A window with no `⧗` lasts until its reset.
-5. The button `[+]` that opens the full view. In the full view, it reads `[-]` and closes it.
+5. The button `[+]` that opens the [detail panel](#the-detail-panel). While the panel is open, it reads `[-]` and closes it.
 
 While a burst is on (a sudden spike in spend or in context fill, see [Bursts](#bursts)), the row ends with the burst symbol `󰈸`:
 
@@ -84,30 +85,52 @@ The color tells you the level at a glance:
 
 A mark after the pace repeats the level, so you can read it without the color: `!` for `warm`, `!!` for `hot`, `!!!` for `over`. For example, `5h ▲32%!` is a warm 5-hour window.
 
-When a window reset and no reading came after the reset, the row shows `5h --`. The full view then shows `--` for `now` and `pace`, `reset` for `level`, and `·` for `out`. `n/a` means that no figure exists yet.
+When a window reset and no reading came after the reset, the row shows `5h --`. The card of that window in the panel then shows an empty bar and `reset at 16:10` in its `level` row. `n/a` means that no figure exists yet.
 
-Select `[+]` at the end of the row to open the full view, and `[-]` to close it. headroom keeps your choice across sessions.
+Select `[+]` at the end of the row, or run `/headroom`, to open the [detail panel](#the-detail-panel).
+
+## The detail panel
+
+Select `[+]` at the end of the row, or run `/headroom`, to open the panel. In the fullscreen layout it opens beside the conversation, at most 45% of the terminal's width. Otherwise it opens above the prompt. Escape or `[-]` closes it. headroom never opens it on its own.
+
+Beside the conversation, the cards stand one under the other. Above the prompt, when the panel is at least 65 columns wide, the cards sit in pairs, as in this example:
 
 ```
-headroom                                                   [-]
+headroom
+5h window                          7d window
+▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰▰◆▰▰▰▰▰▰▰  75%      ▰▰▰▰▰▰▰▰▰◆▰▰▰▰▰▰▰▰▰▱▱▱▱▱  31%
+level     hot · +88% pace          level     ok · -32% pace
+at reset  →122%                    at reset  →78%
+runs out  15:26                    runs out  ·
+gone      3h26 of 5h               gone      day 3 of 7
+resets    16:10                    resets    Sat 17:00
 
-context                   │            5h               7d
-now    52%                │ now        61%              44%
-level  warm <65%          │ pace       +12%             +39%
-                          │ level      ok <20%          warm <50%
-                          │ out        1h44             2d 19h
+this session                       subagents
+▰▰▰▰▰▰▰▰▰▰▰▰▱▱▱▱▱▱▱▱▱▱▱▱  52%      ⟲ fix-r3   warm <4m
+level     warm · hot at 65%          150k · began 165k · resume
+fresh     starts at 6% (60k)       ⟲ impl-p2  cold
+cache     warm <38m (1h)             260k · began 165k · fresh
+if cold   rewrites 150k
+
+s: ▸ summary   h: ▸ help
 ```
 
-Each row answers one question:
+Each window bar shows the share used in the level color, then in gray how far the current pace goes by the reset (red past 100%), then the part left. `◆` marks the share of the window's time that is gone.
 
-| Row | Question |
+| Row | Meaning |
 |---|---|
-| `now` | How much is used? |
-| `pace` | How fast is it spent, compared with an even spread until the reset? |
-| `level` | Which level is it at, and where does the next level start? |
-| `out` | When does the window run out at the current speed? |
+| `level` | The level and the pace that set it. |
+| `at reset` | The projected use at the reset. |
+| `runs out` | When the window runs out at the current speed. `·`: it lasts until its reset. |
+| `gone` | How much of the window's time is gone. |
+| `resets` | When the window resets. |
+| `fresh` | Where a new session would start: the context that is not conversation. |
+| `cache` | How long the main session's prompt cache stays warm, `cold`, or `active` while a turn runs. |
+| `if cold` | The tokens the next prompt writes to the cache once it is cold. |
 
-In the full view, the burst symbol sits next to the number in burst: the context `now` cell, or the `pace` cell of a window. While a subagent waits idle, a block of [subagents](#subagents) follows the rows after a blank row. Below the rows, after a blank line, [the summary line](#the-summary-line) says the same in one paragraph, in gray.
+The `subagents` card lists the three newest idle implementers, with their context, `began` and the cheaper choice. See [Subagents](#subagents).
+
+Press `s` to show the [summary](#the-summary-line), `h` to show the help, and Escape to close the panel. headroom keeps both sections open or closed across sessions. When you open the panel with `[+]`, Claude Code does not give the panel the keyboard: click inside the panel to use `s`, `h` and Escape, or click `s: ▸ summary` and `h: ▸ help`.
 
 ## What headroom watches
 
@@ -251,15 +274,15 @@ The usage bursts need samples over at least half of their lookback, so a burst c
 
 ## The summary line
 
-The full view and `/headroom` end with one paragraph that says where your consumption stands. headroom builds it from the same numbers as the band, with no model call:
+The panel's summary section and `/headroom` without a panel give one paragraph that says where your consumption stands. headroom builds it from the same numbers as the band, with no model call:
 
 ```
-Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 1h05 before its reset, at 17:35. The last 20 minutes burned 60% per hour, enough to empty it by 16:50. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.
+Context is warm at 52%. The session cache stays warm until 15:13. After that, the next prompt writes 150k to the cache again. The 5h window is hot at +88% pace and runs out 44m before its reset, at 15:26. The 7d window is ok at -32% pace and lasts to its reset on Saturday at 17:00, ending near 78%.
 ```
 
 - The context part gives its level and fill. The rise shows only while the context burst is on.
 - Each window gives its level, its pace, and when it runs out compared with its reset. A window that lasts says when it resets.
-- The run-out time comes from the [run-out forecast](#the-run-out-forecast), the same as `⧗`. The burst sentence shows only while that window's burst is on, and uses the burst's own measure.
+- The run-out time comes from the [run-out forecast](#the-run-out-forecast), the same as `⧗`. The burst sentence shows only while that window's burst is on, and gives the burst's measured rate.
 - When both windows run out before their reset, the last part names the window that runs out first.
 - Times are in the local time of your machine.
 
@@ -298,17 +321,9 @@ The label is the name of the agent, or its description when it has no name. The 
 
 The compact row shows `⟲ <4m` for the newest idle implementer while its cache is warm. The time is an upper bound in whole minutes: with 3m12 or 3m00 left, the row shows `<4m`. With less than one minute left, it shows `<1m`. The segment goes when that cache goes cold, also when an older implementer is still warm. The segment is gray while the context of the agent is at or under `began`, and yellow when the context is over `began`. The time ends with `!` when the segment is yellow. `+2` after the time counts the other idle implementers whose cache is still warm.
 
-After its rows, the full view shows a block for the three newest idle implementers, warm or cold:
+The panel's `subagents` card shows the three newest idle implementers, warm or cold, with the cheaper choice for each. A label longer than 15 characters is cut.
 
-```
-agents          context   began at   cache
-fix-r3          150k      165k       warm <4m
-impl-p2         260k      165k       cold
-```
-
-A label longer than 15 characters is cut.
-
-To turn off the note, the segment and the block, set `agents_note` to `false`. headroom still records the implementers.
+To turn off the note, the segment and the `subagents` card, set `agents_note` to `false`. headroom still records the implementers.
 
 ## The burst symbol and its font
 
@@ -337,7 +352,7 @@ While a usage burst is lit, headroom uses the burst's rate when it is higher tha
 
 ## The `/headroom` command
 
-`/headroom` prints the same reading as text:
+`/headroom` opens the [detail panel](#the-detail-panel). Where no panel can show, as in `claude -p "/headroom"`, it prints the reading as text:
 
 ```
 context  52%  warm <65%
@@ -370,7 +385,7 @@ It never writes on every tool call.
 - Only the windows headroom knows appear: `five_hour` and `seven_day`.
 - During the first 10% of a window, each window holds `null` in `pace` and `level`. Without a history, it also holds `null` in `atReset`, `rate` and `outAt` then. A window at 100% is the exception: from the start of the window, it holds `pace` at the `pace_over_at` threshold, `level` `over` and `outAt` at the time of the reading.
 - `atReset`, `rate`, `pace`, `level` and `outAt` hold at the time in `updatedAt`. A session writes them again only in the cases above, so they age between writes.
-- Each session holds `null` in `context.fresh`. Before the first response of a session, every `cache` field is `null`.
+- `context.fresh` holds where a new session would start. headroom reads it at each write, and a change of it alone starts no write. Before the first response of a session, every `cache` field is `null`.
 - While a turn or a background agent runs, `cache.state` is `active` and `cache.expiresAt` is `null`, so a request alone starts no write.
 
 ### Top level
