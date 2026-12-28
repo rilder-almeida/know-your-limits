@@ -4,7 +4,7 @@ import type { AgentStatus, EngineInterface, Register, SessionPromptCache, Sessio
 import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Reading, Samples } from '../types'
 import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
-import { compact, full, readingsOf, report } from './band'
+import { compact, fit, full, readingsOf, report } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import { ladders } from './config'
 import type { Ladders, Tuning } from './config'
@@ -1081,7 +1081,7 @@ export const register: Register = (on, options) => {
     const band = await bandOf($, config, await read($, reading))
     const isFull = await read($, details)
     const footer = isFull ? summary(readingsOf(band)) : ''
-    const rows = isFull ? [[{ text: 'headroom' }], [{ text: ' ' }], ...full(band)] : [compact(band)]
+    const rows = isFull ? [[{ text: 'headroom' }], [{ text: ' ' }], ...full(band)] : [fit(compact(band), e.props.bodyColumns - 4)]
     const toggle = async () => {
       const shown = await update($, details, open => !open)
 

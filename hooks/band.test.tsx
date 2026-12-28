@@ -1,8 +1,8 @@
 import type { Color } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { compact, full, plain, readingsOf } from './band'
-import type { BandInput } from './band'
+import { compact, fit, full, plain, readingsOf } from './band'
+import type { BandInput, Span } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
 import type { Implementer, MainSession, Reading } from '../types'
@@ -1060,6 +1060,54 @@ describe('readingsOf', () => {
         readings.windows.map(one => (one.projection === null ? null : Math.round(one.projection.atReset * 100) / 100)),
         row.name,
       ).toEqual(row.atResets)
+    }
+  })
+})
+
+describe('fit', () => {
+  const HEAD: Span[] = [{ text: '●○○○', color: 'warning' }, { text: '  │  ', color: 'subtle' }, { text: '5h ', color: 'subtle' }]
+  const ROW: Span[] = [...HEAD, { text: '▲12%' }]
+
+  test('[Success] When: a row is fitted to a width ; Should: keep it, or cut it and end it with …', () => {
+    for (const row of [
+      {
+        name: '[Success] When: the row fits ; Should: keep it whole',
+        spans: ROW,
+        columns: 40,
+        expected: ROW,
+      },
+      {
+        name: '[Success] When: the row is exactly as wide as the width ; Should: keep it whole',
+        spans: ROW,
+        columns: 16,
+        expected: ROW,
+      },
+      {
+        name: '[Success] When: the row is one column too long ; Should: cut it and end it with …',
+        spans: ROW,
+        columns: 15,
+        expected: [...HEAD, { text: '▲1…' }],
+      },
+      {
+        name: '[Success] When: the cut falls between spans ; Should: keep each span color',
+        spans: [{ text: 'abcd', color: 'error' }, { text: 'efgh', color: 'warning' }],
+        columns: 6,
+        expected: [{ text: 'abcd', color: 'error' }, { text: 'e…', color: 'warning' }],
+      },
+      {
+        name: '[Success] When: the cut falls on a span edge ; Should: end the kept span with …',
+        spans: [{ text: 'abcd', color: 'error' }, { text: 'efgh', color: 'warning' }],
+        columns: 4,
+        expected: [{ text: 'abc…', color: 'error' }],
+      },
+      {
+        name: '[Success] When: the width is 1 ; Should: give …',
+        spans: ROW,
+        columns: 1,
+        expected: [{ text: '…' }],
+      },
+    ] satisfies { name: string; spans: Span[]; columns: number; expected: Span[] }[]) {
+      expect(fit(row.spans, row.columns), row.name).toEqual(row.expected)
     }
   })
 })

@@ -148,7 +148,36 @@ const subtle = (text: string): Span => ({ text, color: 'subtle' })
 /** The text of a row, its colors dropped. */
 export const plain = (spans: readonly Span[]): string => spans.map(span => span.text).join('')
 
-const width = (text: string): number => [...text].length
+/** Every glyph the band and the panel draw beyond ASCII; the burst symbol comes from the configuration. */
+export const GLYPHS: readonly string[] = ['●', '○', '│', '▲', '▼', '⧗', '↵', '⟲', '▰', '▱', '◆', '→', '·', '…', '▸', '▾']
+
+/** The columns a drawn string takes, counted in code points. */
+export const width = (text: string): number => [...text].length
+
+/** Cuts a row to at most `columns` columns, keeping each span's color and ending a cut row with `…`. */
+export const fit = (spans: readonly Span[], columns: number): Span[] => {
+  if (width(plain(spans)) <= columns) {
+    return [...spans]
+  }
+
+  const kept: Span[] = []
+  let room = Math.max(0, columns - 1)
+
+  for (const span of spans) {
+    if (room === 0) {
+      break
+    }
+
+    const text = [...span.text].slice(0, room).join('')
+
+    room -= width(text)
+    kept.push({ ...span, text })
+  }
+
+  const last = kept.pop()
+
+  return [...kept, { ...last, text: `${last?.text ?? ''}…` }]
+}
 
 const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
