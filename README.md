@@ -383,7 +383,7 @@ fresh session: starts at 6% (63k)
 idle implementers: none
 ```
 
-The reading is always the reading of the main session. A subagent that calls the tool gets the same reading. The answer lists every idle implementer, with the same line as [the note on each report](#the-note-on-each-report). With `agents_note` set to `false`, the answer leaves out the implementers.
+The reading is always the reading of the main session. A subagent that calls the tool gets the same reading. The answer lists every idle implementer, with the same line as [the note on each report](#the-note-on-each-report). Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. With `agents_note` set to `false`, the answer leaves out the implementers.
 
 `ask` and `block` never stop this tool, and Claude Code asks for no permission before it runs. To remove the tool, add `mcp__headroom__headroom_status` to the `deny` list of your Claude Code permissions.
 
@@ -526,7 +526,7 @@ The other fields tune the bursts, the margins, the reset timer and the subagent 
 | `reset_jitter_minutes` | 5 | How far apart two reset times can be and still name the same window. |
 | `wake_delay_seconds` | 60 | How long after the 5-hour reset the reset timer wakes the session. |
 | `wake_at` | 75 | 0 to 100. 0 turns the timer off. See [Reset timer](#reset-timer). |
-| `agents_note` | `true` | Whether headroom adds the resume note to subagent reports and shows idle implementers on the band. See [Subagents](#subagents). |
+| `agents_note` | `true` | Whether headroom adds the resume note to subagent reports and shows idle implementers on the band, in the panel and in `headroom_status`. See [Subagents](#subagents). |
 
 If a value is out of range, headroom does not load and names the field.
 
