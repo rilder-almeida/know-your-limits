@@ -57,10 +57,10 @@ const merged = (spans: readonly Span[]): Span[] =>
 
 /** A bar of `cells` cells: `▰` up to the percent used in `color`, then `▰` up to the projected use at the reset in `subtle` (in `error` past 100%), then `▱` in `subtle`, with `◆` in place of the cell at the share of the window's time gone (`mark`, 0 to 1). */
 export const bar = (cells: number, parts: { used: number; atReset: number | null; mark: number | null; color: Color }): Span[] => {
-  const share = (percent: number): number => Math.round((cells * Math.min(percent, 100)) / 100)
+  const share = (percent: number): number => Math.round((cells * percent) / 100)
   const used = share(parts.used)
-  const ends = parts.atReset === null ? used : share(parts.atReset)
-  const projected: Color = parts.atReset !== null && parts.atReset > 100 ? 'error' : 'subtle'
+  const ends = share(parts.atReset ?? 0)
+  const projected: Color = (parts.atReset ?? 0) > 100 ? 'error' : 'subtle'
   const mark = parts.mark === null ? -1 : Math.min(cells - 1, Math.floor(cells * parts.mark))
   const all: Span[] = Array.from({ length: cells }, (_, i) => {
     if (i === mark) {
@@ -107,8 +107,8 @@ const runsOut = (one: WindowReading, readings: Readings): string => {
 
 /** One window's card at `columns` columns: its heading, its bar with the percent used, then its `level`, `at reset`, `runs out`, `gone` and `resets` rows, each cut to fit. */
 export const windowCard = (one: WindowReading, readings: Readings, columns: number): Span[][] => {
-  const timing = one.isReset ? null : timingOf(one.limit, readings.now)
-  const isBare = one.pace === null && one.warmsUntil !== null && one.projection === null
+  const timing = timingOf(one.limit, readings.now)
+  const isBare = one.warmsUntil !== null && one.projection === null
   const drawn = one.isReset
     ? bar(cellsOf(columns), { used: 0, atReset: null, mark: null, color: 'subtle' })
     : bar(cellsOf(columns), {
@@ -121,7 +121,7 @@ export const windowCard = (one: WindowReading, readings: Readings, columns: numb
     [{ text: `${one.label} window${isBare ? ' (no history)' : ''}` }],
     [...drawn, { text: `  ${one.isReset ? '--' : `${one.limit.percentUsed}%`}` }],
     fact('level', levelOf(one, readings)),
-    fact('at reset', { text: one.isReset || one.projection === null ? '--' : `→${Math.round(one.projection.atReset)}%` }),
+    fact('at reset', { text: one.projection === null ? '--' : `→${Math.round(one.projection.atReset)}%` }),
     fact('runs out', { text: runsOut(one, readings) }),
     fact('gone', { text: timing === null ? '--' : gone(one, timing.elapsed) }),
     fact('resets', { text: timing === null ? '--' : clock(readings.now + timing.left, readings) }),
@@ -204,7 +204,7 @@ export const freshOf = (breakdown: SessionContextBreakdown | undefined): { perce
 }
 
 const item = (sample: string, color: Color | undefined, text: string): Span[] => [
-  color === undefined ? { text: sample } : { text: sample, color },
+  { text: sample, color },
   { text: `${' '.repeat(SAMPLE - width(sample))}${text}` },
 ]
 
@@ -262,14 +262,12 @@ export const HELP = (symbol: string): Span[][] => [
   item('/config', undefined, 'rows named headroom'),
 ]
 
-const paired = (left: readonly Span[][], right: readonly Span[][], columns: number): Span[][] =>
-  right.length === 0
-    ? [...left]
-    : Array.from({ length: Math.max(left.length, right.length) }, (_, i) => {
-        const head = left[i] ?? []
+const paired = ([left, right]: [Span[][], Span[][]], columns: number): Span[][] =>
+  Array.from({ length: Math.max(left.length, right.length) }, (_, i) => {
+    const head = left[i] ?? []
 
-        return [...head, { text: ' '.repeat(columns - width(plain(head)) + GAP) }, ...(right[i] ?? [])]
-      })
+    return [...head, { text: ' '.repeat(columns - width(plain(head)) + GAP) }, ...(right[i] ?? [])]
+  })
 
 /** The panel's rows: the help when open, cut to the body width; the window cards, then the `this session` and `subagents` cards, each pair side by side off the dock from 65 columns, else stacked, a blank row between; the summary when open, else empty. */
 export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][]; summary: string } => {
@@ -277,11 +275,11 @@ export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][];
   const isWide = placement !== 'dock' && columns >= WIDE
   const card = isWide ? Math.floor((columns - GAP) / 2) : columns
   const [first, second] = readings.windows.filter(one => one.isKnown).map(one => windowCard(one, readings, card))
-  const pairs = [
+  const pairs: [Span[][], Span[][]][] = [
     [first ?? [], second ?? []],
     [sessionCard(input, card), agentsCard(band, card)],
   ]
-  const blocks = isWide ? pairs.map(([left = [], right = []]) => paired(left, right, card)) : pairs.flat()
+  const blocks = isWide ? pairs.map(pair => paired(pair, card)) : pairs.flat()
 
   return {
     help: sections.help ? HELP(band.config.symbol).map(row => fit(row, columns)) : [],

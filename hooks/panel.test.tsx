@@ -192,6 +192,15 @@ describe('windowCard', () => {
         bar: [{ text: used(7), color: 'inactive' }, { text: empty(11), color: 'subtle' }, { text: '  40%' }],
       },
       {
+        name: '[Success] When: the card is 12 columns wide ; Should: keep the bar at 8 cells and cut every longer row',
+        one: week,
+        now: WEEK,
+        offset: ZERO,
+        columns: 12,
+        expected: ['7d window', '▰▰◆▰▰▰▱▱  3…', 'level     o…', 'at reset  →…', 'runs out  ·', 'gone      d…', 'resets    S…'],
+        bar: [{ text: '▰▰', color: 'inactive' }, { text: '◆' }, { text: '▰▰▰▱▱', color: 'subtle' }, { text: '  3…' }],
+      },
+      {
         name: '[Success] When: the card is narrower than a row ; Should: cut the row with an ellipsis',
         one: warming,
         now: WARMING,
@@ -275,7 +284,7 @@ describe('sessionCard', () => {
       },
       {
         name: '[Success] When: the cache is cold ; Should: draw the cache as cold',
-        input: panel({ ...SESSION, main: { status: 'waiting', cache: { isWarm: false, expiresAt: NOW - MIN, ttl: '1h', recacheTokens: 150_000 } } }, FRESH),
+        input: panel({ ...SESSION, main: { status: 'waiting', cache: { isWarm: false, expiresAt: NOW + 10 * MIN, ttl: '1h', recacheTokens: 150_000 } } }, FRESH),
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     cold', 'if cold   rewrites 150k'],
         color: 'warning',
       },
@@ -582,12 +591,14 @@ const SEVEN_CARD = RESET('7d')
 const SESSION_CARD = ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (63k)', 'cache     n/a', 'if cold   n/a']
 const AGENTS_CARD = ['subagents', '⟲ fix-r3   warm <4m', '  150k · began 165k · resume']
 const STACKED = [...FIVE_CARD, '', ...SEVEN_CARD, '', ...SESSION_CARD, '', ...AGENTS_CARD]
+const UNKNOWN: BandInput = { ...input(52, [{ kind: 'spend_limit', percentUsed: 30, resetsAt: iso(NOW + HOUR) }]), implementers: { a1: FIX } }
 
 describe('panelRows', () => {
   test('[Success] When: the panel is laid out ; Should: stack or pair the cards by placement and width, with help and summary when open', () => {
     for (const row of [
       {
         name: '[Success] When: the pane docks at 71 columns ; Should: stack the cards with a blank row between',
+        band: BOARD,
         placement: 'dock',
         columns: 71,
         sections: { summary: false, help: false },
@@ -597,6 +608,7 @@ describe('panelRows', () => {
       },
       {
         name: '[Success] When: the pane sits inline at 64 columns ; Should: stack the cards',
+        band: BOARD,
         placement: 'inline',
         columns: 64,
         sections: { summary: false, help: false },
@@ -606,6 +618,7 @@ describe('panelRows', () => {
       },
       {
         name: '[Success] When: the pane sits inline at 65 columns ; Should: pair the cards 30 columns wide, 5 spaces apart',
+        band: BOARD,
         placement: 'inline',
         columns: 65,
         sections: { summary: false, help: false },
@@ -619,6 +632,7 @@ describe('panelRows', () => {
       },
       {
         name: '[Success] When: the pane sits inline at 156 columns with both sections open ; Should: pair the cards, give the help and the summary',
+        band: BOARD,
         placement: 'inline',
         columns: 156,
         sections: { summary: true, help: true },
@@ -630,8 +644,18 @@ describe('panelRows', () => {
         help: HELP_LINES,
         summary: summary(readingsOf(BOARD)),
       },
-    ] satisfies { name: string; placement: string; columns: number; sections: PanelInput['sections']; cards: string[]; help: string[]; summary: string }[]) {
-      const rows = panelRows({ ...panel(BOARD, { percent: 6, tokens: 63_474 }), placement: row.placement, columns: row.columns, sections: row.sections })
+      {
+        name: '[Success] When: no rate-limit window is known ; Should: start with the this session card',
+        band: UNKNOWN,
+        placement: 'dock',
+        columns: 71,
+        sections: { summary: false, help: false },
+        cards: [...SESSION_CARD, '', ...AGENTS_CARD],
+        help: [],
+        summary: '',
+      },
+    ] satisfies { name: string; band: BandInput; placement: string; columns: number; sections: PanelInput['sections']; cards: string[]; help: string[]; summary: string }[]) {
+      const rows = panelRows({ ...panel(row.band, { percent: 6, tokens: 63_474 }), placement: row.placement, columns: row.columns, sections: row.sections })
 
       expect(rows.cards.map(plain), row.name).toEqual(row.cards)
       expect(rows.help.map(plain), row.name).toEqual(row.help)
