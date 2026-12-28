@@ -898,6 +898,18 @@ describe('the panel', () => {
     await pane.unmount()
   })
 
+  test('[Success] When: the help is open ; Should: put a blank row between the help and the cards', async ($, on) => {
+    const { measure } = await harness($, on, {}, { stored: { help: true } })
+
+    await measure(10)
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text.trimEnd())
+    const last = texts.indexOf('/config  rows named headroom')
+
+    expect(texts.slice(last, last + 5)).toEqual(['/config  rows named headroom', '/config', '  rows named headroom', '', 'this session'])
+    await pane.unmount()
+  })
+
   test('[Success] When: the pane reads the breakdown ; Should: draw where a fresh session starts', async ($, on) => {
     const world: { usage: ReturnType<Hook<'session.usage'>> } = { usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } }
     const { logs } = await harness($, on, { 'session.usage': (_, e) => (e.breakdown === undefined ? { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } : world.usage) })
