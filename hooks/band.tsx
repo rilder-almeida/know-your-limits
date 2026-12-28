@@ -90,7 +90,7 @@ const windowReading = (band: BandInput, limit: Limit): WindowReading => {
             range: rangeOf(value, config.pace),
             reset,
           },
-    out: timingOf(limit, now) !== null && limit.percentUsed >= 100 ? 0 : (projection?.outIn ?? null),
+    out: timing !== null && limit.percentUsed >= 100 ? 0 : (projection?.outIn ?? null),
     isBurst,
     burst: rate === null || lookback === undefined ? null : { rate, lookback },
   }
