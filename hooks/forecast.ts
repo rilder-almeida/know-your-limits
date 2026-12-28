@@ -3,6 +3,10 @@ import type { Limit } from './levels'
 import type { HistoryEntry, Tuning } from '../types'
 
 const MIN = 60_000
+
+/** A number written with at least two digits, a leading zero below ten. */
+export const two = (value: number): string => String(value).padStart(2, '0')
+
 /** Whether two reset times sit close enough to name the same window. */
 export const isSameReset = (a: number, b: number, tuning: Tuning): boolean => Math.abs(a - b) <= tuning.jitter
 
@@ -70,7 +74,7 @@ export const duration = (ms: number): string => {
   }
 
   if (hours < 24) {
-    return `${hours}h${String(minutes % 60).padStart(2, '0')}`
+    return `${hours}h${two(minutes % 60)}`
   }
 
   return `${Math.floor(hours / 24)}d ${hours % 24}h`

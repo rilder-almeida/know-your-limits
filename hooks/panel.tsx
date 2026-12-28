@@ -5,9 +5,9 @@ import { boundOf, deadlineOf, idleOf, isWarm, newestFirst, thousands } from './a
 import { COLORS, fit, pad, plain, readingsOf, width } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import type { Ladders } from './config'
-import { duration } from './forecast'
+import { duration, two } from './forecast'
 import { signed, timingOf } from './levels'
-import { localOf, summary, two } from './summary'
+import { localOf, summary } from './summary'
 
 /** What the panel draws from: the band's input, the `fresh` figure, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
 export type PanelInput = {

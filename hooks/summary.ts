@@ -1,16 +1,13 @@
 import { thousands, warmUntil } from './agents'
 import type { ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
-import { duration } from './forecast'
+import { duration, two } from './forecast'
 import { signed } from './levels'
 
 const MIN = 60_000
 const HOUR = 3_600_000
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-
-/** A number written with at least two digits, a leading zero below ten. */
-export const two = (value: number): string => String(value).padStart(2, '0')
 
 /** A time on the local clock: its `HH:MM`, its weekday (0 for Sunday) and whether it falls on the same local day as `now`; the offset is minutes from UTC as `Date.getTimezoneOffset` gives it. */
 export const localOf = (ms: number, now: number, offset: (ms: number) => number): { time: string; weekday: number; isToday: boolean } => {
