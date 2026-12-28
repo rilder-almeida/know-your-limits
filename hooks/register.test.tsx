@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, TurnUsage } from 'claude-code'
+import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, ToolSpec, TurnUsage } from 'claude-code'
 import type { Engine, Mounted } from 'claude-code/testing'
 
 import { parseShared, pathsOf } from './state'
@@ -68,6 +68,7 @@ type Simulated =
   | 'session.cwd'
   | 'session.surfaces'
   | 'command.register'
+  | 'tool.register'
   | 'process.hookEnv'
   | 'settings.read'
   | 'store.get'
@@ -88,6 +89,8 @@ type World = { files?: Files; stored?: Record<string, unknown>; env?: Record<str
 
 const HOME_DIR = '/home/person'
 
+const STATUS = 'mcp__headroom__headroom_status'
+
 const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = {}) => {
   const clock = mock.clock(on, { now: NOW })
   const logs: string[] = []
@@ -99,6 +102,7 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   const disk = diskOf(files)
   const opens: PaneOpenArgs[] = []
   const closes: PaneCloseInput[] = []
+  const tools: ToolSpec[] = []
 
   if (root !== undefined) {
     putFile(files, `${root}/sessions/4242.json`, JSON.stringify({ pid: 4242, sessionId: 'sess-1', procStart: '98765', startedAt: NOW - HOUR }))
@@ -130,6 +134,11 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   on('session.cwd', over['session.cwd'] ?? (() => ({ value: '/work' })))
   on('session.surfaces', over['session.surfaces'] ?? (() => ({ value: ['terminal'] })))
   on('command.register', over['command.register'] ?? (() => ({ value: { command: 'headroom' } })))
+  on('tool.register', ($, e, next) => {
+    tools.push(e)
+
+    return (over['tool.register'] ?? (() => ({ value: { tool: STATUS } })))($, e, next)
+  })
   on('process.hookEnv', over['process.hookEnv'] ?? (() => ({ value: { CLAUDE_PID: '4242' } })))
   on('settings.read', over['settings.read'] ?? (() => ({ value: { cleanupPeriodDays: undefined } })))
   on('store.get', over['store.get'] ?? ((_, e) => ({ value: store[e.key] })))
@@ -169,7 +178,7 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   on('ui.panes', over['ui.panes'] ?? (() => ({ value: [] })))
   await $.session.start(world.start ?? { cwd: '/', surface: 'terminal', isInteractive: true })
 
-  return { clock, logs, files, store, opens, closes }
+  return { clock, logs, files, store, opens, closes, tools }
 }
 
 const about = (logs: readonly string[], subjects: readonly string[]): string[] =>
@@ -4910,4 +4919,137 @@ test('[Fail] When: no folder variable is set and a tool raises the context to 67
 
   expect(ran.additionalContext).toEqual([HOT_67])
   expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: no folder variable is set'])
+})
+
+const STATUS_SPEC: ToolSpec = {
+  name: 'headroom_status',
+  description:
+    "Returns headroom's current reading of the main session: context level, pace and run-out of the 5h and 7d rate-limit windows, session cache, where a fresh session starts, and whether to resume each idle subagent that edited files. Read-only, no input. Call it before dispatching subagents, at each stop point while the context level is above ok, and before choosing between resuming a subagent and starting a fresh one.",
+  inputSchema: { type: 'object' },
+  isDeferred: false,
+}
+
+const askStatus = ($: Engine, agentId?: string) => $.tool.call({ tool: STATUS, tool_use_id: 'status', agentId })
+
+describe('the status tool', () => {
+  test('[Success] When: the session starts ; Should: register the tool with its description, always visible', async ($, on) => {
+    const { tools } = await simulate($, on)
+
+    expect(tools).toEqual([STATUS_SPEC])
+  })
+
+  test('[Fail] When: the registration is refused ; Should: log it and finish the session start', async ($, on) => {
+    const commands: string[] = []
+    const { logs } = await simulate($, on, {
+      'tool.register': () => ({ deny: 'not allowed' }),
+      'command.register': (_, e) => {
+        commands.push(e.name)
+
+        return { value: { command: 'headroom' } }
+      },
+    })
+
+    expect(about(logs, ['headroom: the status tool'])).toEqual(['headroom: the status tool could not be registered: HooksError: headroom: $.tool.register: not allowed'])
+    expect(commands).toEqual(['headroom'])
+  })
+
+  test('[Success] When: the usage moved since the last measure ; Should: answer the live reading with the fresh figure', async ($, on) => {
+    const { measure } = await harness($, on, {
+      'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000, percent: 67, breakdown: PROBE }, rateLimits: [] } }),
+    })
+
+    await measure(10)
+    const { result } = await askStatus($)
+
+    expect(result).toBe(
+      [
+        'context: 67% used, level hot, next level full at 75%',
+        'rate-limit windows: none (no subscription)',
+        'session cache: no reading yet',
+        'fresh session: starts at 6% (63k)',
+        'idle implementers: none',
+      ].join('\n'),
+    )
+  })
+
+  const gated: { name: string; options: PluginOptions; asked: number }[] = [
+    { name: '[Success] When: the context level blocks ; Should: answer the status and refuse another tool', options: { context_full_action: 'block' }, asked: 0 },
+    { name: '[Success] When: the context level asks ; Should: answer the status with no question', options: {}, asked: 1 },
+  ]
+
+  for (const row of gated) {
+    test(row.name, { options: row.options }, async ($, on) => {
+      const { asked, measure, call } = await gate($, on, ['Block'])
+
+      await measure(80)
+      const status = await askStatus($)
+      const before = asked.length
+      const other = await call('a')
+
+      expect(status.result).toContain('context: ')
+      expect(before).toBe(0)
+      expect(other.deny).toContain(LIMIT_80)
+      expect(asked).toHaveLength(row.asked)
+    })
+  }
+
+  test('[Success] When: one implementer is idle and another runs ; Should: list only the idle one', async ($, on) => {
+    const world: { list: AgentInfo[] } = { list: [agent(A, 'impl-a'), agent(B, 'impl-b')] }
+
+    await simulate($, on, { 'agent.list': () => ({ value: world.list }) })
+    for (const id of [A, B]) {
+      await $.tool.call({ tool: 'Edit', file_path: '/work/a.ts', old_string: 'a', new_string: 'b', agentId: id })
+      await $.agent.report(toMain(id))
+    }
+    world.list = [agent(A, 'impl-a'), agent(B, 'impl-b', { status: 'running' })]
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n').slice(-2)).toEqual(['idle implementers:', warmA('150k', '150k', NOW + 4 * MIN)])
+  })
+
+  test('[Success] When: a subagent calls the tool while the main session blocks ; Should: answer the reading of the main session', { options: { context_full_action: 'block' } }, async ($, on) => {
+    const { measure } = await harness($, on, { 'session.usage': usage(80, []) })
+
+    await measure(80)
+    const { result } = await askStatus($, A)
+
+    expect(String(result).split('\n')[0]).toBe('context: 80% used, level full, the last level')
+  })
+
+  test('[Success] When: the tool runs while a measure is under way ; Should: wait for it and keep the level it held', { options: { context_margin: 5 } }, async ($, on) => {
+    const { measure } = await harness($, on, { 'session.usage': usage(62, []) })
+    const measured = measure(66)
+    const { result } = await askStatus($)
+
+    await measured
+
+    expect(String(result).split('\n')[0]).toBe('context: 62% used, level hot, next level full at 75%')
+  })
+
+  test('[Fail] When: the breakdown read fails ; Should: log it and answer the rest with no fresh reading', async ($, on) => {
+    const { logs } = await simulate($, on, {
+      'session.usage': (_, e) =>
+        e.breakdown === undefined ? { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } : { deny: 'breakdown down' },
+    })
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n')).toContain('context: 10% used, level ok, next level warm at 45%')
+    expect(String(result).split('\n')).toContain('fresh session: no reading')
+    expect(about(logs, ['headroom: the context breakdown'])).toEqual(['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'])
+  })
+
+  test('[Fail] When: the agent list cannot be read ; Should: refuse with the error in place of a reading with no implementers', async ($, on) => {
+    await simulate($, on, { 'agent.list': () => ({ deny: 'list down' }) })
+    const { deny } = await askStatus($)
+
+    expect(deny).toBe('headroom: the session could not be read: HooksError: headroom: $.agent.list: list down')
+  })
+
+  test('[Fail] When: the usage read fails ; Should: refuse with the error and log it', async ($, on) => {
+    const { logs } = await simulate($, on, { 'session.usage': () => ({ deny: 'usage down' }) })
+    const { deny } = await askStatus($)
+
+    expect(deny).toBe('headroom: the session could not be read: HooksError: headroom: $.session.usage: usage down')
+    expect(about(logs, ['headroom: the status tool'])).toEqual(['headroom: the status tool could not read the session: HooksError: headroom: $.session.usage: usage down'])
+  })
 })
