@@ -172,7 +172,8 @@ export const sameGate = (a: Active, b: Active): boolean =>
 export const atLeast = (action: Action, floor: Action): boolean =>
   rank(action) >= rank(floor)
 
-const signed = (value: number): string => `${value > 0 ? '+' : ''}${value}%`
+/** A percent with its sign: `+` above zero, `-` below, none at zero. */
+export const signed = (value: number): string => `${value > 0 ? '+' : ''}${value}%`
 
 const label = (hit: Hit): string =>
   hit.ladder === 'context'

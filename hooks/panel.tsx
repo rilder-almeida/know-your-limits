@@ -2,12 +2,12 @@ import type { Color, RenderPropsOf, SessionContextBreakdown } from 'claude-code'
 
 import type { LevelName } from '../types'
 import { boundOf, deadlineOf, idleOf, isWarm, newestFirst, thousands } from './agents'
-import { COLORS, fit, pad, plain, readingsOf, signed, width } from './band'
+import { COLORS, fit, pad, plain, readingsOf, width } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import type { Ladders } from './config'
 import { duration } from './forecast'
-import { timingOf } from './levels'
-import { localOf, summary } from './summary'
+import { signed, timingOf } from './levels'
+import { localOf, summary, two } from './summary'
 
 /** What the panel draws from: the band's input, the `fresh` figure, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
 export type PanelInput = {
@@ -70,7 +70,7 @@ export const bar = (cells: number, parts: { used: number; atReset: number | null
 const gone = (one: WindowReading, elapsed: number): string => {
   const minutes = Math.floor(elapsed / MIN)
 
-  return one.label === '5h' ? `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')} of 5h` : `day ${Math.floor(elapsed / DAY) + 1} of 7`
+  return one.label === '5h' ? `${Math.floor(minutes / 60)}h${two(minutes % 60)} of 5h` : `day ${Math.floor(elapsed / DAY) + 1} of 7`
 }
 
 const levelOf = (one: WindowReading, readings: Readings): Span => {

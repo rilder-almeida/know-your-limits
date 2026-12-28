@@ -7,7 +7,7 @@ import { contextRise, lookbackOf, usageRate } from './burst'
 import { duration, projectionOf } from './forecast'
 import type { Projection } from './forecast'
 import { summary } from './summary'
-import { contextHit, isKind, KINDS, paceOf, rangeOf, stageOf, timingOf, windowHit, windowOf } from './levels'
+import { contextHit, isKind, KINDS, paceOf, rangeOf, signed, stageOf, timingOf, windowHit, windowOf } from './levels'
 import type { Kind, Limit } from './levels'
 
 /** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the main session's state and prompt cache, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
@@ -192,9 +192,6 @@ export const fit = (spans: readonly Span[], columns: number): Span[] => {
 export const pad = (text: string, to: number): string => text + ' '.repeat(Math.max(0, to - width(text)))
 
 type Column = { label: string; used: string; pace: string; level: string; color: Color; out: string; isBurst: boolean }
-
-/** A percent with its sign: `+` above zero, `-` below, none at zero. */
-export const signed = (pace: number): string => `${pace > 0 ? '+' : ''}${pace}%`
 
 const outText = (out: number | null): string => (out === null ? '·' : duration(out))
 
