@@ -37,6 +37,7 @@ export type WindowReading = {
   label: string
   isKnown: boolean
   isReset: boolean
+  warmsUntil: number | null
   projection: Projection | null
   pace: Pace | null
   out: number | null
@@ -51,10 +52,11 @@ export type ContextReading = {
   rise: { value: number; calls: number } | null
 }
 
-/** The band's time and local offset, the context reading and one reading per window, in the order the reading lists them. */
+/** The band's time and local offset, the main session's state and prompt cache, the context reading and one reading per window, in the order the reading lists them. */
 export type Readings = {
   now: number
   offset: (ms: number) => number
+  main: MainSession
   context: ContextReading
   windows: readonly WindowReading[]
 }
@@ -69,12 +71,14 @@ const windowReading = (band: BandInput, limit: Limit): WindowReading => {
   const history = isKind(limit.kind) ? (band.history[limit.kind] ?? []) : []
   const projection = projectionOf(limit, now, history, rate, config.tuning)
   const value = paceOf(limit, now, projection, config.tuning.warmup, Math.max(...config.pace.map(level => level.at)))
+  const timing = timingOf(limit, now)
 
   return {
     limit,
     label: known?.label ?? limit.kind,
     isKnown: known !== undefined,
     isReset: reset <= now,
+    warmsUntil: value === null && timing !== null ? now + timing.length * config.tuning.warmup - timing.elapsed : null,
     projection,
     pace:
       value === null
@@ -119,6 +123,7 @@ const contextReading = (band: BandInput): ContextReading => {
 export const readingsOf = (band: BandInput): Readings => ({
   now: band.now,
   offset: band.offset,
+  main: band.main,
   context: contextReading(band),
   windows: (band.reading?.rateLimits ?? []).map(limit => windowReading(band, limit)),
 })

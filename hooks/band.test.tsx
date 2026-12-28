@@ -594,6 +594,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: false, rise: null },
           windows: [
             {
@@ -601,6 +602,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -618,6 +620,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -625,6 +628,7 @@ describe('readingsOf', () => {
               label: 'spend_limit',
               isKnown: false,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -642,6 +646,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -649,6 +654,7 @@ describe('readingsOf', () => {
               label: 'spend_limit',
               isKnown: false,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -666,6 +672,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -673,6 +680,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: true,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -690,6 +698,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -697,6 +706,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: true,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -714,6 +724,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -721,6 +732,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: true,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -738,6 +750,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -745,6 +758,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: null,
               out: null,
@@ -762,6 +776,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: true, rise: null },
           windows: [
             {
@@ -769,6 +784,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -786,6 +802,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: true, rise: null },
           windows: [
             {
@@ -793,6 +810,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -810,6 +828,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: WEST,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -817,6 +836,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -834,6 +854,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: true, rise: { value: 11, calls: 1 } },
           windows: [
             {
@@ -841,6 +862,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 269, level: 'over', range: '>100%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -858,6 +880,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 52, level: 'warm', range: '<65%', stage: 1 }, isBurst: false, rise: null },
           windows: [
             {
@@ -865,6 +888,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 31, level: 'warm', range: '<50%', reset: NOW + 137 * MIN },
               out: expect.any(Number),
@@ -882,6 +906,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -889,6 +914,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 326, level: 'over', range: '>100%', reset: NOW + 2.5 * HOUR },
               out: expect.any(Number),
@@ -906,6 +932,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -913,6 +940,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: -51, level: 'ok', range: '<20%', reset: NOW + 2 * HOUR },
               out: null,
@@ -930,6 +958,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: true, rise: null },
           windows: [
             {
@@ -937,6 +966,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 69, level: 'hot', range: '<100%', reset: NOW + 3 * HOUR },
               out: expect.any(Number),
@@ -954,6 +984,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -961,6 +992,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: NOW + 6 * MIN,
               projection: expect.any(Object),
               pace: null,
               out: expect.any(Number),
@@ -978,6 +1010,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -985,6 +1018,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: NOW + 6 * MIN,
               projection: null,
               pace: null,
               out: null,
@@ -1002,6 +1036,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -1009,6 +1044,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: null,
               pace: { value: 100, level: 'over', range: '>100%', reset: NOW + 4.6 * HOUR },
               out: 0,
@@ -1026,6 +1062,7 @@ describe('readingsOf', () => {
         expected: {
           now: NOW,
           offset: ZERO,
+          main: { status: 'idle', cache: null },
           context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
@@ -1033,6 +1070,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
+              warmsUntil: null,
               projection: expect.any(Object),
               pace: { value: 150, level: 'over', range: '>150%', reset: NOW + 2.5 * HOUR },
               out: expect.any(Number),
@@ -1047,7 +1085,7 @@ describe('readingsOf', () => {
       {
         name: '[Success] When: no context figure ; Should: give stage -1, no range and no burst even with the context latch on',
         band: { ...input(undefined, []), latches: BURST.latches },
-        expected: { now: NOW, offset: ZERO, context: { figure: null, isBurst: false, rise: null }, windows: [] },
+        expected: { now: NOW, offset: ZERO, main: { status: 'idle', cache: null }, context: { figure: null, isBurst: false, rise: null }, windows: [] },
         outs: [],
         atResets: [],
       },
@@ -1104,6 +1142,12 @@ describe('fit', () => {
         name: '[Success] When: the width is 1 ; Should: give …',
         spans: ROW,
         columns: 1,
+        expected: [{ text: '…' }],
+      },
+      {
+        name: '[Success] When: the width is below 1 ; Should: give …',
+        spans: ROW,
+        columns: 0,
         expected: [{ text: '…' }],
       },
     ] satisfies { name: string; spans: Span[]; columns: number; expected: Span[] }[]) {

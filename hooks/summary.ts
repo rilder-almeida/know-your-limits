@@ -2,8 +2,8 @@ import type { ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import { duration } from './forecast'
 import { KINDS } from './levels'
-import type { Limit } from './levels'
 
+const MIN = 60_000
 const HOUR = 3_600_000
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -37,30 +37,41 @@ const perHour = (rate: number): string => {
   return value >= 10 ? String(Math.round(value)) : String(Math.round(value * 10) / 10)
 }
 
-const burstEnd = ({ now, offset }: Readings, limit: Limit, rate: number, reset: number): string => {
-  const empty = now + (100 - limit.percentUsed) / rate
+const thousands = (tokens: number): string => `${Math.round(tokens / 1000)}k`
 
-  return empty < reset ? `, enough to empty it by ${clockAt(empty, now, offset)}` : ''
+const ending = ({ projection }: WindowReading): string => (projection === null ? '' : `, ending near ${Math.round(projection.atReset)}%`)
+
+const warmingUp = (readings: Readings, one: WindowReading, until: number): string => {
+  const left = until - readings.now
+  const wait = left < HOUR ? `for ${Math.ceil(left / MIN)} more minute${left <= MIN ? '' : 's'}` : `until ${clockAt(until, readings.now, readings.offset)}`
+
+  return `The ${one.label} window is warming up ${wait}${ending(one)}`
 }
 
 type Part = { label: string; out: number | null; head: string; burst: string }
 
 const part = (readings: Readings, one: WindowReading): Part | null => {
-  const { limit, out, pace, burst: spike } = one
+  const { out, pace, burst: spike } = one
+  const lone = (head: string): Part => ({ label: one.label, out: null, head, burst: '' })
 
-  if (!one.isKnown || pace === null) {
+  if (!one.isKnown) {
     return null
+  }
+
+  if (one.isReset) {
+    return lone(`The ${one.label} window reset ${when(readings, Date.parse(one.limit.resetsAt ?? ''))}, with no reading since`)
+  }
+
+  if (pace === null) {
+    return one.warmsUntil === null ? null : lone(warmingUp(readings, one, one.warmsUntil))
   }
 
   const { reset } = pace
   const fate =
     out === null
-      ? `lasts to its reset ${when(readings, reset)}`
+      ? `lasts to its reset ${when(readings, reset)}${ending(one)}`
       : `runs out ${duration(reset - readings.now - out)} before its reset, ${when(readings, readings.now + out)}`
-  const burst =
-    spike === null
-      ? ''
-      : ` The last ${span(spike.lookback)} burned ${perHour(spike.rate)}% per hour${burstEnd(readings, limit, spike.rate, reset)}.`
+  const burst = spike === null ? '' : ` The last ${span(spike.lookback)} burned ${perHour(spike.rate)}% per hour.`
 
   return {
     label: one.label,
@@ -81,7 +92,22 @@ const context = ({ figure, rise }: ContextReading): string => {
   return `Context is ${figure.level} at ${figure.percent}%${growth}.`
 }
 
-/** One plain-prose diagnosis of context and each window: level, pace, run-out against the reset, and any burst. */
+const cache = ({ main, now, offset }: Readings): string => {
+  if (main.status === 'busy' || main.cache === null) {
+    return ''
+  }
+
+  const { expiresAt, recacheTokens } = main.cache
+  const rewrite = recacheTokens === null ? '' : `the next prompt writes ${thousands(recacheTokens)} to the cache again.`
+
+  if (main.cache.isWarm && expiresAt !== null && expiresAt > now) {
+    return `The session cache stays warm until ${clockAt(expiresAt, now, offset)}.${rewrite === '' ? '' : ` After that, ${rewrite}`}`
+  }
+
+  return rewrite === '' ? 'The session cache is cold.' : `The session cache is cold, so ${rewrite}`
+}
+
+/** One plain-prose diagnosis of context, the session cache and each window: level, pace, where it ends, run-out against the reset, and any burst. */
 export const summary = (readings: Readings): string => {
   const parts = [...readings.windows]
     .sort((a, b) => rankOf(a.limit.kind) - rankOf(b.limit.kind))
@@ -95,5 +121,5 @@ export const summary = (readings: Readings): string => {
     return `${one.head}${tail}.${one.burst}`
   })
 
-  return [context(readings.context), ...windows].filter(text => text !== '').join(' ')
+  return [context(readings.context), cache(readings), ...windows].filter(text => text !== '').join(' ')
 }

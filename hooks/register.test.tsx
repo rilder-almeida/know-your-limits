@@ -189,7 +189,7 @@ test('the command reports context, windows and pace', async ($, on) => {
     '7d       40%  pace -33%  ok <20%          out ·',
     '',
   ])
-  expect(lines[4]).toMatch(/^Context is hot at 67%\. The 5h window is ok at -57% pace and lasts to its reset at \d\d:\d\d\. The 7d window is ok at -33% pace and lasts to its reset on \w+ at \d\d:\d\d\.$/)
+  expect(lines[4]).toMatch(/^Context is hot at 67%\. The 5h window is ok at -57% pace and lasts to its reset at \d\d:\d\d, ending near \d+%\. The 7d window is ok at -33% pace and lasts to its reset on \w+ at \d\d:\d\d, ending near \d+%\.$/)
 })
 
 test('the command says why pace is missing', async ($, on) => {
