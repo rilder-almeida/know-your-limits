@@ -316,6 +316,11 @@ describe('summary of the design examples', () => {
         expected: 'The 7d window is ok at -22% pace and lasts to its reset on Saturday at 17:00, ending near 78%.',
       },
       {
+        name: '[Success] When: a window would end at 77.6% ; Should: round to ending near 78%',
+        readings: { now: NOW, offset: () => 0, main: IDLE, context: NONE, windows: [{ ...lasting, projection: { atReset: 77.6, rate: 0, outIn: null } }] },
+        expected: 'The 7d window is ok at -22% pace and lasts to its reset on Saturday at 17:00, ending near 78%.',
+      },
+      {
         name: '[Success] When: a 5h window reset at 16:10 with no reading since ; Should: say so',
         readings: {
           now: Date.UTC(2026, 10, 25, 17),
