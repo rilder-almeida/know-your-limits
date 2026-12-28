@@ -2,6 +2,7 @@ import { thousands, warmUntil } from './agents'
 import type { ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import { duration } from './forecast'
+import { signed } from './levels'
 
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -75,7 +76,7 @@ const part = (readings: Readings, one: WindowReading): Part | null => {
   return {
     label: one.label,
     out,
-    head: `The ${one.label} window is ${pace.level} at ${pace.value > 0 ? '+' : ''}${pace.value}% pace and ${fate}`,
+    head: `The ${one.label} window is ${pace.level} at ${signed(pace.value)} pace and ${fate}`,
     burst,
   }
 }
