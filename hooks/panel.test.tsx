@@ -52,7 +52,6 @@ const implementer = (id: string, label: string, context: number, lastAt: number 
 })
 
 const panel = (band: BandInput, fresh: PanelInput['fresh']): PanelInput => ({
-  readings: readingsOf(band),
   band,
   fresh,
   columns: 34,
@@ -272,66 +271,76 @@ describe('sessionCard', () => {
     for (const row of [
       {
         name: '[Success] When: the session waits with a warm cache ; Should: draw the card of the design',
-        input: panel(SESSION, FRESH),
+        band: SESSION,
+        fresh: FRESH,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
         color: 'warning',
       },
       {
         name: '[Success] When: a turn runs ; Should: draw the cache as active',
-        input: panel({ ...SESSION, main: { ...WAITING, status: 'busy' } }, FRESH),
+        band: { ...SESSION, main: { ...WAITING, status: 'busy' } },
+        fresh: FRESH,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     active', 'if cold   rewrites 150k'],
         color: 'warning',
       },
       {
         name: '[Success] When: the cache is cold ; Should: draw the cache as cold',
-        input: panel({ ...SESSION, main: { status: 'waiting', cache: { isWarm: false, expiresAt: NOW + 10 * MIN, ttl: '1h', recacheTokens: 150_000 } } }, FRESH),
+        band: { ...SESSION, main: { status: 'waiting', cache: { isWarm: false, expiresAt: NOW + 10 * MIN, ttl: '1h', recacheTokens: 150_000 } } },
+        fresh: FRESH,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     cold', 'if cold   rewrites 150k'],
         color: 'warning',
       },
       {
         name: '[Success] When: the cache says warm past its deadline ; Should: draw the cache as cold',
-        input: panel({ ...SESSION, main: { status: 'waiting', cache: { isWarm: true, expiresAt: NOW - MIN, ttl: '5m', recacheTokens: 150_000 } } }, FRESH),
+        band: { ...SESSION, main: { status: 'waiting', cache: { isWarm: true, expiresAt: NOW - MIN, ttl: '5m', recacheTokens: 150_000 } } },
+        fresh: FRESH,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     cold', 'if cold   rewrites 150k'],
         color: 'warning',
       },
       {
         name: '[Success] When: the context sits below the first level ; Should: name ok and the first level',
-        input: panel({ ...SESSION, reading: { context: 30, rateLimits: [] } }, FRESH),
+        band: { ...SESSION, reading: { context: 30, rateLimits: [] } },
+        fresh: FRESH,
         expected: ['this session', `${used(7)}${empty(17)}  30%`, 'level     ok · warm at 45%', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
         color: 'inactive',
       },
       {
         name: '[Success] When: the context is past the last level ; Should: name the level alone',
-        input: panel({ ...SESSION, reading: { context: 80, rateLimits: [] } }, FRESH),
+        band: { ...SESSION, reading: { context: 80, rateLimits: [] } },
+        fresh: FRESH,
         expected: ['this session', `${used(19)}${empty(5)}  80%`, 'level     full', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
         color: 'error',
       },
       {
         name: '[Success] When: there is no context reading ; Should: draw an empty bar and n/a for the percent and the level',
-        input: panel({ ...SESSION, reading: null }, FRESH),
+        band: { ...SESSION, reading: null },
+        fresh: FRESH,
         expected: ['this session', `${empty(24)}  n/a`, 'level     n/a', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
         color: 'subtle',
       },
       {
         name: '[Success] When: there is no breakdown ; Should: draw n/a for fresh',
-        input: panel(SESSION, null),
+        band: SESSION,
+        fresh: null,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     n/a', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
         color: 'warning',
       },
       {
         name: '[Success] When: there is no prompt cache ; Should: draw n/a for the cache and for if cold',
-        input: panel({ ...SESSION, main: IDLE }, FRESH),
+        band: { ...SESSION, main: IDLE },
+        fresh: FRESH,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     n/a', 'if cold   n/a'],
         color: 'warning',
       },
       {
         name: '[Success] When: the tokens to write again are unknown ; Should: draw n/a for if cold',
-        input: panel({ ...SESSION, main: { status: 'waiting', cache: { isWarm: true, expiresAt: NOW + 37.5 * MIN, ttl: '1h', recacheTokens: null } } }, FRESH),
+        band: { ...SESSION, main: { status: 'waiting', cache: { isWarm: true, expiresAt: NOW + 37.5 * MIN, ttl: '1h', recacheTokens: null } } },
+        fresh: FRESH,
         expected: ['this session', `${used(12)}${empty(12)}  52%`, 'level     warm · hot at 65%', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   n/a'],
         color: 'warning',
       },
-    ] satisfies { name: string; input: PanelInput; expected: string[]; color: Color }[]) {
-      const card = sessionCard(row.input, 34)
+    ] satisfies { name: string; band: BandInput; fresh: PanelInput['fresh']; expected: string[]; color: Color }[]) {
+      const card = sessionCard(readingsOf(row.band), row.band.config, row.fresh, 34)
 
       expect(card.map(plain), row.name).toEqual(row.expected)
       expect(card[1]?.[0]?.color, row.name).toBe(row.color)
@@ -411,7 +420,7 @@ describe('bold', () => {
         rows: windowCard({ ...warming, projection: null }, readingsAt(WARMING, ZERO), 34),
         bold: ['5h window (no history)'],
       },
-      { name: '[Success] When: the this session card is drawn ; Should: draw only this session bold', rows: sessionCard(panel(SESSION, FRESH), 34), bold: ['this session'] },
+      { name: '[Success] When: the this session card is drawn ; Should: draw only this session bold', rows: sessionCard(readingsOf(SESSION), SESSION.config, FRESH, 34), bold: ['this session'] },
       {
         name: '[Success] When: the subagents card is drawn ; Should: draw only subagents bold',
         rows: agentsCard({ ...input(52, []), implementers: { a2: IMPL, a1: FIX } }, 34),
@@ -693,7 +702,7 @@ describe('panelRows', () => {
         help: [],
         summary: '',
       },
-    ] satisfies { name: string; band: BandInput; placement: string; columns: number; sections: PanelInput['sections']; cards: string[]; help: string[]; summary: string }[]) {
+    ] satisfies { name: string; band: BandInput; placement: PanelInput['placement']; columns: number; sections: PanelInput['sections']; cards: string[]; help: string[]; summary: string }[]) {
       const rows = panelRows({ ...panel(row.band, { percent: 6, tokens: 63_474 }), placement: row.placement, columns: row.columns, sections: row.sections })
 
       expect(rows.cards.map(plain), row.name).toEqual(row.cards)
@@ -749,11 +758,11 @@ describe('width', () => {
       { name: '[Success] When: three subagents have 15-character labels, inline ; Should: fit every row', band: THREE_AGENTS, placement: 'inline', sections: CLOSED },
       { name: '[Success] When: the summary and the help are open, docked ; Should: fit every row', band: THREE_AGENTS, placement: 'dock', sections: OPEN },
       { name: '[Success] When: the summary and the help are open, inline ; Should: fit every row', band: THREE_AGENTS, placement: 'inline', sections: OPEN },
-    ] satisfies { name: string; band: BandInput; placement: string; sections: PanelInput['sections'] }[]) {
+    ] satisfies { name: string; band: BandInput; placement: PanelInput['placement']; sections: PanelInput['sections'] }[]) {
       let failure: string | null = null
 
       for (let columns = 24; columns <= 200 && failure === null; columns++) {
-        const rows = panelRows({ readings: readingsOf(row.band), band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
+        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
         const over = [...rows.help, ...rows.cards].map(plain).find(text => width(text) > columns)
         const band = plain(fit(compact(row.band), columns - 4))
 
@@ -782,11 +791,11 @@ describe('glyphs', () => {
       { name: '[Success] When: three subagents have 15-character labels, inline ; Should: draw only listed glyphs', band: THREE_AGENTS, placement: 'inline', sections: CLOSED },
       { name: '[Success] When: the summary and the help are open, docked ; Should: draw only listed glyphs', band: THREE_AGENTS, placement: 'dock', sections: OPEN },
       { name: '[Success] When: the summary and the help are open, inline ; Should: draw only listed glyphs', band: THREE_AGENTS, placement: 'inline', sections: OPEN },
-    ] satisfies { name: string; band: BandInput; placement: string; sections: PanelInput['sections'] }[]) {
+    ] satisfies { name: string; band: BandInput; placement: PanelInput['placement']; sections: PanelInput['sections'] }[]) {
       const strays = new Set<string>()
 
       for (let columns = 24; columns <= 200; columns++) {
-        const rows = panelRows({ readings: readingsOf(row.band), band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
+        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
 
         for (const text of [...rows.help, ...rows.cards, fit(compact(row.band), columns - 4)].map(plain)) {
           nonAscii(text)
