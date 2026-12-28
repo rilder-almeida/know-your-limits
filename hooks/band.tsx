@@ -78,7 +78,7 @@ const windowReading = (band: BandInput, limit: Limit): WindowReading => {
     label: known?.label ?? limit.kind,
     isKnown: known !== undefined,
     isReset: reset <= now,
-    warmsUntil: value === null && timing !== null ? now + timing.length * config.tuning.warmup - timing.elapsed : null,
+    warmsUntil: timing !== null && timing.elapsed < timing.length * config.tuning.warmup ? now + timing.length * config.tuning.warmup - timing.elapsed : null,
     projection,
     pace:
       value === null

@@ -90,6 +90,11 @@ describe('summary', () => {
         expected: 'Context is ok at 10%. The 5h window is warming up for 18 more minutes.',
       },
       {
+        name: '[Success] When: the warm-up is 0 and nothing has elapsed ; Should: say nothing of a warm-up',
+        input: { ...band(10, [{ kind: 'five_hour', percentUsed: 0, resetsAt: at(5 * HOUR) }]), config: ladders({ pace_warmup_percent: 0 }) },
+        expected: 'Context is ok at 10%.',
+      },
+      {
         name: '[Success] When: a window spends at an even pace ; Should: print the pace without a sign',
         input: band(10, [{ kind: 'five_hour', percentUsed: 50, resetsAt: at(2.5 * HOUR) }]),
         expected: 'Context is ok at 10%. The 5h window is ok at 0% pace and lasts to its reset at 14:30, ending near 100%.',

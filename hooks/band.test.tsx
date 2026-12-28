@@ -1044,7 +1044,7 @@ describe('readingsOf', () => {
               label: '5h',
               isKnown: true,
               isReset: false,
-              warmsUntil: null,
+              warmsUntil: NOW + 6 * MIN,
               projection: null,
               pace: { value: 100, level: 'over', range: '>100%', reset: NOW + 4.6 * HOUR },
               out: 0,
