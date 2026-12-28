@@ -258,8 +258,8 @@ const paired = ([left, right]: [Span[][], Span[][]], columns: number): Span[][] 
     return [...head, { text: ' '.repeat(columns - width(plain(head)) + GAP) }, ...(right[i] ?? [])]
   })
 
-/** The panel's rows: the help when open, cut to the body width; the window cards, then the `this session` and `subagents` cards, each pair side by side off the dock from 65 columns, else stacked, a blank row between; the summary when open, else empty. */
-export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][]; summary: string } => {
+/** The panel's rows: the help when open, cut to the body width; the window cards, then the `this session` and `subagents` cards, each pair side by side off the dock from 65 columns, else stacked, a blank row between; the summary when open, else empty; the labels of the two footer buttons, `▸` when a section is closed and `▾` when it is open. */
+export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][]; summary: string; footer: { summary: string; help: string } } => {
   const { band, fresh, columns, placement, sections } = input
   const readings = readingsOf(band)
   const isWide = placement !== 'dock' && columns >= WIDE
@@ -275,5 +275,6 @@ export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][];
     help: sections.help ? HELP(band.config.symbol).map(row => fit(row, columns)) : [],
     cards: blocks.filter(block => block.length > 0).flatMap((block, i) => (i === 0 ? block : [[], ...block])),
     summary: sections.summary ? summary(readings) : '',
+    footer: { summary: `${sections.summary ? '▾' : '▸'} summary`, help: `${sections.help ? '▾' : '▸'} help` },
   }
 }

@@ -738,6 +738,19 @@ describe('panelRows', () => {
       expect(rows.summary, row.name).toBe(row.summary)
     }
   })
+
+  test('[Success] When: the sections are open or closed ; Should: label each footer button with its glyph', () => {
+    for (const row of [
+      { name: '[Success] When: both sections are closed ; Should: label both with the closed glyph', sections: { summary: false, help: false }, footer: { summary: '▸ summary', help: '▸ help' } },
+      { name: '[Success] When: only the summary is open ; Should: label it with the open glyph', sections: { summary: true, help: false }, footer: { summary: '▾ summary', help: '▸ help' } },
+      { name: '[Success] When: only the help is open ; Should: label it with the open glyph', sections: { summary: false, help: true }, footer: { summary: '▸ summary', help: '▾ help' } },
+      { name: '[Success] When: both sections are open ; Should: label both with the open glyph', sections: { summary: true, help: true }, footer: { summary: '▾ summary', help: '▾ help' } },
+    ] satisfies { name: string; sections: PanelInput['sections']; footer: { summary: string; help: string } }[]) {
+      const rows = panelRows({ ...panel(BOARD, null), placement: 'dock', columns: 71, sections: row.sections })
+
+      expect(rows.footer, row.name).toEqual(row.footer)
+    }
+  })
 })
 
 const STRESS_LATCH = { isOn: true, belowSince: null, litAt: NOW - 5 * MIN, told: null }
@@ -793,8 +806,13 @@ describe('width', () => {
         const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
         const over = [...rows.help, ...rows.cards].map(plain).find(text => width(text) > columns)
         const band = plain(fit(compact(row.band), columns - 4))
+        const footer = `s: ${rows.footer.summary}   h: ${rows.footer.help}`
 
-        failure = over === undefined ? (width(band) > columns - 4 ? `${columns - 4}: ${band}` : null) : `${columns}: ${over}`
+        if (width(footer) > columns) {
+          failure = `${columns}: ${footer}`
+        } else {
+          failure = over === undefined ? (width(band) > columns - 4 ? `${columns - 4}: ${band}` : null) : `${columns}: ${over}`
+        }
       }
 
       expect(failure, row.name).toBeNull()
@@ -825,7 +843,7 @@ describe('glyphs', () => {
       for (let columns = 24; columns <= 200; columns++) {
         const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
 
-        for (const text of [...rows.help, ...rows.cards, fit(compact(row.band), columns - 4)].map(plain)) {
+        for (const text of [...[...rows.help, ...rows.cards, fit(compact(row.band), columns - 4)].map(plain), rows.footer.summary, rows.footer.help]) {
           nonAscii(text)
             .filter(char => !GLYPHS.includes(char) && char !== row.band.config.symbol)
             .forEach(char => strays.add(char))
