@@ -39,7 +39,7 @@
   - Warm cache, context over `began`: resume before the cache goes cold.
   - Cold cache, context at or under `began`: resume, no dearer than a fresh agent.
   - Cold cache, context over `began`: start a fresh agent.
-- The cache stays warm 5 minutes after the last request, or 1 hour when the request asked for it.
+- The cache stays warm 5 minutes after the last request, or 1 hour when `subagentPromptCacheTtl` or `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` (which wins) is `1h`. headroom reads the lifetime of each request.
 - The panel's `subagents` card lists the three newest idle implementers with their context, `began` and the cheaper choice.
 
 ## Levels and actions
@@ -75,6 +75,20 @@
 - Linux: download `FiraCode.zip` from https://github.com/ryanoasis/nerd-fonts/releases/latest, extract it into `~/.local/share/fonts`, then run `fc-cache -f`.
 - Windows: download `FiraCode.zip` from the same page, extract it, and install the `.ttf` files.
 - Then set `FiraCode Nerd Font` as the terminal font. Without a Nerd Font, set `burst_symbol` to a plain character such as `!`.
+
+## Claude Code settings
+
+- headroom reads every number from Claude Code, so some Claude Code settings change what it shows.
+- The model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the context window that the context fill is a share of. At 45%, a 200K window holds 90K tokens, and a 1M window holds 450K.
+- `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: when Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off.
+- `promptCacheTtl`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`, `FORCE_PROMPT_CACHING_5M`: how long the cache of the main session stays warm. `↵`, the `cache` row and the shared file show the lifetime that Claude Code reports.
+- `DISABLE_PROMPT_CACHING` and its forms per model: no prompt cache. `↵` does not show, the `cache` row reads `n/a`, and the summary says nothing about the cache.
+- `subagentPromptCacheTtl`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`: how long the cache of a subagent stays warm: 5 minutes, or 1 hour with `1h`. The variable wins over the setting. `⟲`, the note and the `subagents` card follow the lifetime of each request.
+- An API key or a cloud provider in place of a Claude subscription: no rate-limit windows, so only the context level shows.
+- Usage past the included limit of the plan: Claude Code gives each cache 5 minutes, also where a setting asks for 1 hour.
+- `CLAUDE_CONFIG_DIR`: the folder of the shared state file.
+- `cleanupPeriodDays`: headroom removes from the shared file a session whose last heartbeat is older than this number of days.
+- The `fresh` row divides by the window that `/context` measures against. With auto-compact on, that can be the compaction window, so `fresh` and the context bar can stand on two different bases.
 
 ## Configuration
 
