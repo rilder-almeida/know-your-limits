@@ -5040,6 +5040,14 @@ describe('the status tool', () => {
     expect(prompts[0]).toContain(`The session cache stays warm until ${hhmm(NOW + 2 * HOUR)}.`)
   })
 
+  test('[Success] When: the usage read has no cache and the last measure had one ; Should: say there is no reading of it', async ($, on) => {
+    await simulate($, on, { 'session.usage': usage(10, []) })
+    await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [], promptCache: LIVE, changed: ['promptCache'] })
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n')).toContain('session cache: no reading yet')
+  })
+
   test('[Success] When: agents_note is off and the agent list is refused ; Should: answer with no implementer part', { options: { agents_note: false } }, async ($, on) => {
     await simulate($, on, { 'agent.list': () => ({ deny: 'list down' }) })
     const { result } = await askStatus($)
