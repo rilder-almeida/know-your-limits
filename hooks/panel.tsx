@@ -1,7 +1,7 @@
 import type { Color, RenderPropsOf, SessionContextBreakdown } from 'claude-code'
 
 import type { LevelName } from '../types'
-import { boundOf, deadlineOf, idleOf, isWarm, newestFirst, thousands } from './agents'
+import { boundOf, deadlineOf, idleOf, newestFirst, SHOWN, thousands, verdictOf } from './agents'
 import { COLORS, fit, pad, plain, readingsOf, width } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import type { Ladders } from './config'
@@ -22,7 +22,6 @@ const MIN = 60_000
 const DAY = 86_400_000
 const LABEL = 10
 const GAP = 5
-const SHOWN = 3
 const SAMPLE = 9
 const WIDE = 65
 
@@ -172,11 +171,10 @@ export const agentsCard = (band: BandInput, columns: number): Span[][] => {
   const rows = shown.flatMap((one): Span[][] => {
     const bound = boundOf(deadlineOf(one), band.now)
     const isPast = one.context > one.began
-    const verdict = isPast && !isWarm(deadlineOf(one), band.now) ? 'fresh' : 'resume'
 
     return [
       [{ text: `⟲ ${pad(one.label.slice(0, 15), 8)} ${bound === null ? 'cold' : `warm ${bound}`}`, color: isPast ? COLORS.warm : COLORS.ok }],
-      [{ text: `  ${thousands(one.context)} · began ${thousands(one.began)} · ${verdict}` }],
+      [{ text: `  ${thousands(one.context)} · began ${thousands(one.began)} · ${verdictOf(one, band.now)}` }],
     ]
   })
 

@@ -2,7 +2,8 @@ import type { AgentInfo, AgentRequest } from 'claude-code'
 
 import type { Implementer, Implementers } from '../types'
 
-const SHOWN = 3
+/** The most idle implementers the resume note and the `subagents` card list. */
+export const SHOWN = 3
 
 const MINUTE = 60_000
 
@@ -39,6 +40,9 @@ export const warmUntil = (deadline: number | null, now: number): number | null =
 /** Whether a cache deadline is still ahead of now. */
 export const isWarm = (deadline: number | null, now: number): boolean => warmUntil(deadline, now) !== null
 
+/** `fresh` when the cache is cold and the context is over `began`, else `resume`. */
+export const verdictOf = (one: Implementer, now: number): 'resume' | 'fresh' => (!isWarm(deadlineOf(one), now) && one.context > one.began ? 'fresh' : 'resume')
+
 /** The one-line resume verdict on one idle implementer. */
 export const noteOf = (one: Implementer, now: number, at: (ms: number) => string): string => {
   const deadline = warmUntil(deadlineOf(one), now)
@@ -48,7 +52,7 @@ export const noteOf = (one: Implementer, now: number, at: (ms: number) => string
   const isUnder = one.context <= one.began
 
   if (deadline === null) {
-    return isUnder
+    return verdictOf(one, now) === 'resume'
       ? `headroom: resume ${name}: no dearer than a fresh agent (${context}, under the ${began} it began editing at; cache cold).`
       : `headroom: start a fresh agent instead of resuming ${name}: cheaper (${context}, past the ${began} it began editing at; cache cold).`
   }

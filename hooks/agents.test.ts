@@ -2,7 +2,7 @@ import type { AgentInfo, TurnUsage } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Implementer, Implementers } from '../types'
-import { boundOf, contextOf, deadlineOf, EDITS, isWarm, noteOf, notesOf, refresh, ttlOf } from './agents'
+import { boundOf, contextOf, deadlineOf, EDITS, isWarm, noteOf, notesOf, refresh, ttlOf, verdictOf } from './agents'
 
 const MIN = 60_000
 const NOW = 1_800_000_000_000
@@ -102,6 +102,19 @@ describe('noteOf', () => {
   ] as const) {
     test(name, () => {
       expect(noteOf(input, NOW, ms => String(ms))).toBe(expected)
+    })
+  }
+})
+
+describe('verdictOf', () => {
+  for (const [name, input, expected] of [
+    ['[Success] When: cache warm and context under began ; Should: give resume', one(150_000, NOW - MIN), 'resume'],
+    ['[Success] When: cache warm and context past began ; Should: give resume', one(260_000, NOW - MIN), 'resume'],
+    ['[Success] When: cache cold and context under began ; Should: give resume', one(150_000, NOW - 6 * MIN), 'resume'],
+    ['[Success] When: cache cold and context past began ; Should: give fresh', one(260_000, NOW - 6 * MIN), 'fresh'],
+  ] as const) {
+    test(name, () => {
+      expect(verdictOf(input, NOW)).toBe(expected)
     })
   }
 })
