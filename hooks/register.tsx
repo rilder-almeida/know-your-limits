@@ -842,9 +842,7 @@ const openPane = ($: EngineInterface): Promise<boolean> =>
 
 const closePane = ($: EngineInterface): Promise<void> =>
   $.ui.close({ id: PANE.id }).then(
-    async () => {
-      await update($, pane, () => false)
-    },
+    () => syncPane($),
     (error: unknown) => {
       $.ui.log(`headroom: the panel could not close: ${String(error)}`, { to: 'debug' })
     },
@@ -861,17 +859,28 @@ const loadSections = async ($: EngineInterface): Promise<void> => {
   }
 }
 
-const loadPane = async ($: EngineInterface): Promise<void> => {
-  const isOpen = await $.ui.panes().then(
+const isPaneListed = ($: EngineInterface): Promise<boolean | undefined> =>
+  $.ui.panes().then(
     panes => panes.some(one => one.id === PANE.id),
     (error: unknown) => {
       $.ui.log(`headroom: the open panes could not be read: ${String(error)}`, { to: 'debug' })
 
-      return false
+      return undefined
     },
   )
 
+const loadPane = async ($: EngineInterface): Promise<void> => {
+  const isOpen = (await isPaneListed($)) ?? false
+
   await update($, pane, () => isOpen)
+}
+
+const syncPane = async ($: EngineInterface): Promise<void> => {
+  const isOpen = await isPaneListed($)
+
+  if (isOpen !== undefined) {
+    await update($, pane, () => isOpen)
+  }
 }
 
 const flip = async ($: EngineInterface, name: (typeof SECTIONS)[number]): Promise<void> => {
@@ -1170,7 +1179,7 @@ export const register: Register = (on, options) => {
   on('ui.close', { id: PANE.id }, async ($, e, next) => {
     const closed = await next(e)
 
-    await update($, pane, () => false)
+    await syncPane($)
 
     return closed
   })

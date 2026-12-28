@@ -679,6 +679,37 @@ describe('the panel', () => {
     await band.unmount()
   })
 
+  test('[Success] When: [-] is pressed and the engine still lists the pane after the close ; Should: keep [-]', async ($, on) => {
+    const { measure, closes } = await harness($, on, {
+      'ui.panes': () => ({ value: [{ id: 'headroom', title: 'headroom', isShown: true, isFocused: false, isPlaced: true }] }),
+    })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[-]')
+    await band.press({ key: 'panel' })
+
+    expect([closes.length, await labelOf(band, 'panel')]).toEqual([1, '[-]'])
+    await band.unmount()
+  })
+
+  test('[Fail] When: the open panes cannot be read after the close of [-] ; Should: log it and keep [-]', async ($, on) => {
+    const { measure, logs } = await harness($, on, { 'ui.panes': () => ({ deny: 'panes down' }) })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    await band.press({ key: 'panel' })
+    const seen = logs.length
+
+    await band.press({ key: 'panel' })
+
+    expect(await labelOf(band, 'panel')).toBe('[-]')
+    expect(about(logs.slice(seen), ['headroom: the open panes'])).toEqual(['headroom: the open panes could not be read: HooksError: headroom: $.ui.panes: panes down'])
+    await band.unmount()
+  })
+
   test('[Fail] When: the open of [+] is refused ; Should: log it and keep [+]', async ($, on) => {
     const { measure, logs } = await harness($, on, { 'ui.open': () => ({ deny: 'no seat' }) })
 
