@@ -267,6 +267,9 @@ const windowLine = (one: WindowReading): string => {
   return `${head}${`pace ${signed(one.pace.value)}`.padEnd(11)}${`${one.pace.level} ${one.pace.range}`.padEnd(17)}${out}`
 }
 
+/** The line that suggests turning auto-compact off, for the text of `/headroom` and the answer of `headroom_status`. */
+export const AUTO_COMPACT = 'auto-compact is on: headroom works best with it off, see /config'
+
 /** The text report of `/headroom` and the wake prompt: the context line, one line per window, then the summary. */
 export const report = (band: BandInput): string => {
   const readings = readingsOf(band)

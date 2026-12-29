@@ -24,7 +24,7 @@
   - `!`, `!!`, `!!!` after a pace: the level `warm`, `hot`, `over`, so it reads without color.
   - `5h --`: the window reset and no reading came after the reset. `n/a`: no figure yet.
   - `󰈸` at the end: a burst is on (see Bursts).
-- Select `[+]` at the end of the row, or run `/headroom`, to open the detail panel: one card per window (bar, `level`, `at reset`, `runs out`, `gone`, `resets`), a `this session` card (`level`, `fresh`, `cache`, `if cold`) and a `subagents` card. `s` shows the summary, `h` the help, Escape or `[-]` closes it. Opened with `[+]`, the panel gets the keyboard only after a click inside it.
+- Select `[+]` at the end of the row, or run `/headroom`, to open the detail panel: one card per window (bar, `level`, `at reset`, `runs out`, `gone`, `resets`), a `this session` card (`level`, `fresh`, `cache`, `if cold`, and `auto-compact on` while auto-compact is on) and a `subagents` card. `s` shows the summary, `h` the help, Escape or `[-]` closes it. Opened with `[+]`, the panel gets the keyboard only after a click inside it.
 - `/headroom` prints the reading as text only where no panel can show, as in `claude -p`.
 - `headroom_status`: a tool for Claude, with no input, always listed. It gives one line each for the context, the 5h and 7d windows, the session cache and a fresh session, then one line per idle implementer. Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. Claude calls it before dispatching subagents, at each stop point while the context level is above `ok`, and before choosing between a resumed and a fresh subagent. It always reads the main session. `ask` and `block` never stop it, and it needs no permission. To remove it: a `deny` rule for `mcp__headroom__headroom_status`.
 - Summary line example: `Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 1h05 before its reset, at 17:35. The last 20 minutes burned 60% per hour. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.` Times are local.
@@ -81,7 +81,7 @@
 
 - headroom reads every number from Claude Code, so some Claude Code settings change what it shows.
 - The model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the context window that the context fill is a share of. At 45%, a 200K window holds 90K tokens, and a 1M window holds 450K.
-- `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: when Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off.
+- `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: when Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off. While auto-compact is on, `/headroom` and `headroom_status` suggest turning it off. The switch is in `/config`, and it also turns off idle compaction.
 - `promptCacheTtl`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`, `FORCE_PROMPT_CACHING_5M`: how long the cache of the main session stays warm. `↵`, the `cache` row and the shared file show the lifetime that Claude Code reports.
 - `DISABLE_PROMPT_CACHING` and its forms per model: no prompt cache. `↵` does not show, the `cache` row reads `n/a`, and the summary says nothing about the cache.
 - `subagentPromptCacheTtl`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`: how long the cache of a subagent stays warm: 5 minutes, or 1 hour with `1h`. The variable wins over the setting. `⟲`, the note and the `subagents` card follow the lifetime of each request.
@@ -89,7 +89,7 @@
 - Usage past the included limit of the plan: Claude Code gives each cache 5 minutes, also where a setting asks for 1 hour.
 - `CLAUDE_CONFIG_DIR`: the folder of the shared state file.
 - `cleanupPeriodDays`: headroom removes from the shared file a session whose last heartbeat is older than this number of days.
-- The `fresh` row divides by the window that `/context` measures against. When `autoCompactWindow` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets a compaction window, `/context` measures against that window, also with auto-compact off. Then `fresh` and the context bar stand on two different bases.
+- The `fresh` row divides by the window that `/context` measures against. With auto-compact on, that is the compaction window, which is 400K by default on a 1M window. Until the first response of a session, Claude Code reports that default as 1M, so `fresh` starts lower. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets that window also with auto-compact off. In these cases, `fresh` and the context bar stand on two different bases.
 
 ## Configuration
 

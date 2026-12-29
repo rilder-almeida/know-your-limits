@@ -54,6 +54,7 @@ const implementer = (id: string, label: string, context: number, lastAt: number 
 const panel = (band: BandInput, fresh: PanelInput['fresh']): PanelInput => ({
   band,
   fresh,
+  isAutoCompactOn: false,
   columns: 34,
   placement: 'dock',
   sections: { summary: false, help: false },
@@ -349,10 +350,22 @@ describe('sessionCard', () => {
         color: 'warning',
       },
     ] satisfies { name: string; band: BandInput; fresh: PanelInput['fresh']; expected: string[]; color: Color }[]) {
-      const card = sessionCard(readingsOf(row.band), row.band.config, row.fresh, 34)
+      const card = sessionCard(readingsOf(row.band), row.band.config, row.fresh, false, 34)
 
       expect(card.map(plain), row.name).toEqual(row.expected)
       expect(card[1]?.[0]?.color, row.name).toBe(row.color)
+    }
+  })
+
+  test('[Success] When: auto-compact is on ; Should: end the card with a row that points to /config, in the default color', () => {
+    for (const row of [
+      { name: '[Success] When: the card has the 30 columns of the narrowest pair ; Should: draw the row whole', columns: 30, last: 'auto-compact on, see /config' },
+      { name: '[Success] When: the dock has one column less than the row ; Should: cut it', columns: 27, last: 'auto-compact on, see /conf…' },
+    ] satisfies { name: string; columns: number; last: string }[]) {
+      const card = sessionCard(readingsOf(SESSION), SESSION.config, FRESH, true, row.columns)
+
+      expect(card, row.name).toHaveLength(7)
+      expect(card.at(-1), row.name).toEqual([{ text: row.last }])
     }
   })
 })
@@ -429,7 +442,7 @@ describe('bold', () => {
         rows: windowCard({ ...warming, projection: null }, readingsAt(WARMING, ZERO), 34),
         bold: ['5h window (no history)'],
       },
-      { name: '[Success] When: the this session card is drawn ; Should: draw only this session bold', rows: sessionCard(readingsOf(SESSION), SESSION.config, FRESH, 34), bold: ['this session'] },
+      { name: '[Success] When: the this session card is drawn ; Should: draw only this session bold', rows: sessionCard(readingsOf(SESSION), SESSION.config, FRESH, false, 34), bold: ['this session'] },
       {
         name: '[Success] When: the subagents card is drawn ; Should: draw only subagents bold',
         rows: agentsCard({ ...input(52, []), implementers: { a2: IMPL, a1: FIX } }, 34),
@@ -657,6 +670,7 @@ describe('panelRows', () => {
         name: '[Success] When: the pane docks at 71 columns ; Should: stack the cards with a blank row between',
         band: BOARD,
         placement: 'dock',
+        isAutoCompactOn: false,
         columns: 71,
         sections: { summary: false, help: false },
         cards: STACKED,
@@ -667,6 +681,7 @@ describe('panelRows', () => {
         name: '[Success] When: the pane sits inline at 64 columns ; Should: stack the cards',
         band: BOARD,
         placement: 'inline',
+        isAutoCompactOn: false,
         columns: 64,
         sections: { summary: false, help: false },
         cards: STACKED,
@@ -677,6 +692,7 @@ describe('panelRows', () => {
         name: '[Success] When: the pane sits inline at 65 columns ; Should: pair the cards 30 columns wide, 5 spaces apart',
         band: BOARD,
         placement: 'inline',
+        isAutoCompactOn: false,
         columns: 65,
         sections: { summary: false, help: false },
         cards: [
@@ -691,6 +707,7 @@ describe('panelRows', () => {
         name: '[Success] When: the pane sits inline at 156 columns with both sections open ; Should: pair the cards, give the help and the summary',
         band: BOARD,
         placement: 'inline',
+        isAutoCompactOn: false,
         columns: 156,
         sections: { summary: true, help: true },
         cards: [
@@ -714,6 +731,7 @@ describe('panelRows', () => {
           },
         },
         placement: 'dock',
+        isAutoCompactOn: false,
         columns: 71,
         sections: { summary: false, help: false },
         cards: STACKED,
@@ -724,14 +742,41 @@ describe('panelRows', () => {
         name: '[Success] When: no rate-limit window is known ; Should: start with the this session card',
         band: UNKNOWN,
         placement: 'dock',
+        isAutoCompactOn: false,
         columns: 71,
         sections: { summary: false, help: false },
         cards: [...SESSION_CARD, '', ...AGENTS_CARD],
         help: [],
         summary: '',
       },
-    ] satisfies { name: string; band: BandInput; placement: PanelInput['placement']; columns: number; sections: PanelInput['sections']; cards: string[]; help: string[]; summary: string }[]) {
-      const rows = panelRows({ ...panel(row.band, { percent: 6, tokens: 63_474 }), placement: row.placement, columns: row.columns, sections: row.sections })
+      {
+        name: '[Success] When: auto-compact is on and the cards sit in pairs ; Should: end the this session card with the row, below the subagents card',
+        band: BOARD,
+        placement: 'inline',
+        isAutoCompactOn: true,
+        columns: 65,
+        sections: { summary: false, help: false },
+        cards: [
+          ...FIVE_CARD.map((text, i) => `${text.padEnd(35)}${SEVEN_CARD[i]}`),
+          '',
+          ...[...SESSION_CARD, 'auto-compact on, see /config'].map((text, i) => `${text.padEnd(35)}${AGENTS_CARD[i] ?? ''}`),
+        ],
+        help: [],
+        summary: '',
+      },
+      {
+        name: '[Success] When: auto-compact is on and the summary is open ; Should: give the summary with no auto-compact text',
+        band: BOARD,
+        placement: 'dock',
+        isAutoCompactOn: true,
+        columns: 71,
+        sections: { summary: true, help: false },
+        cards: [...FIVE_CARD, '', ...SEVEN_CARD, '', ...SESSION_CARD, 'auto-compact on, see /config', '', ...AGENTS_CARD],
+        help: [],
+        summary: summary(readingsOf(BOARD)),
+      },
+    ] satisfies { name: string; band: BandInput; placement: PanelInput['placement']; isAutoCompactOn: boolean; columns: number; sections: PanelInput['sections']; cards: string[]; help: string[]; summary: string }[]) {
+      const rows = panelRows({ ...panel(row.band, { percent: 6, tokens: 63_474 }), placement: row.placement, isAutoCompactOn: row.isAutoCompactOn, columns: row.columns, sections: row.sections })
 
       expect(rows.cards.map(plain), row.name).toEqual(row.cards)
       expect(rows.help.map(plain), row.name).toEqual(row.help)
@@ -803,7 +848,7 @@ describe('width', () => {
       let failure: string | null = null
 
       for (let columns = 24; columns <= 200 && failure === null; columns++) {
-        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
+        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, isAutoCompactOn: true, columns, placement: row.placement, sections: row.sections })
         const over = [...rows.help, ...rows.cards].map(plain).find(text => width(text) > columns)
         const band = plain(fit(compact(row.band), columns - 4))
         const footer = `s: ${rows.footer.summary}   h: ${rows.footer.help}`
@@ -841,7 +886,7 @@ describe('glyphs', () => {
       const strays = new Set<string>()
 
       for (let columns = 24; columns <= 200; columns++) {
-        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, columns, placement: row.placement, sections: row.sections })
+        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, isAutoCompactOn: true, columns, placement: row.placement, sections: row.sections })
 
         for (const text of [...[...rows.help, ...rows.cards, fit(compact(row.band), columns - 4)].map(plain), rows.footer.summary, rows.footer.help]) {
           nonAscii(text)

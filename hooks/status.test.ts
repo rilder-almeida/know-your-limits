@@ -38,7 +38,7 @@ const implementer = (id: string, label: string, context: number, lastAt: number)
   calledAt: 0,
 })
 
-type Row = { name: string; band: Partial<BandInput>; fresh: Fresh | null; idle: Implementer[]; expected: string[] }
+type Row = { name: string; band: Partial<BandInput>; fresh: Fresh | null; idle: Implementer[]; isAutoCompactOn: boolean; expected: string[] }
 
 describe('status', () => {
   const rows: Row[] = [
@@ -56,6 +56,7 @@ describe('status', () => {
       },
       fresh: { percent: 6, tokens: 63_474 },
       idle: [implementer('a1b2c3d4', 'fix-r3', 150_000, NOW - 22 * MIN), implementer('e5f6a7b8', 'impl-p1', 212_000, NOW - 3 * HOUR)],
+      isAutoCompactOn: false,
       expected: [
         'context: 67% used, level hot, next level full at 75%',
         '5h window: 75% used, 109% projected at the reset, pace +37%, level warm, runs out in 1h08 (15:44), resets in 1h34 (16:10)',
@@ -78,6 +79,7 @@ describe('status', () => {
       },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: [
         'context: 80% used, level full, the last level, burst on: up 14% in the last 4 tool calls',
         '5h window: 75% used, 169% projected at the reset, pace +276%, level over, runs out in 25m (15:01), resets in 1h34 (16:10), burst on: 60% per hour over the last 20 minutes',
@@ -96,6 +98,7 @@ describe('status', () => {
       },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: [
         'context: 50% used, level warm, next level hot at 65%, burst on',
         '5h window: 75% used, 109% projected at the reset, pace +37%, level warm, runs out in 1h08 (15:44), resets in 1h34 (16:10), burst on',
@@ -117,6 +120,7 @@ describe('status', () => {
       },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: [
         'context: no reading yet',
         '5h window: 3% used, no pace yet, warming up for 20m, resets in 4h50 (19:26)',
@@ -136,6 +140,7 @@ describe('status', () => {
       },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: [
         'context: 30% used, level ok, next level warm at 45%, burst on: up 12% in the last 1 tool call',
         '5h window: 3% used, 64% projected at the reset, no pace yet, warming up for 20m, lasts to its reset, resets in 4h50 (19:26)',
@@ -149,6 +154,7 @@ describe('status', () => {
       band: { reading: { context: 12, rateLimits: [{ kind: 'five_hour', percentUsed: 100, resetsAt: FIVE }] }, config: ladders({ agents_note: false }) },
       fresh: null,
       idle: [implementer('a1b2c3d4', 'fix-r3', 150_000, NOW - 22 * MIN)],
+      isAutoCompactOn: false,
       expected: [
         'context: 12% used, level ok, next level warm at 45%',
         '5h window: 100% used, 146% projected at the reset, pace +100%, level over, out now, resets in 1h34 (16:10)',
@@ -161,6 +167,7 @@ describe('status', () => {
       band: { main: { status: 'waiting', cache: { isWarm: false, expiresAt: NOW + HOUR, ttl: '1h', recacheTokens: 150_000 } } },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: [
         'context: 12% used, level ok, next level warm at 45%',
         'rate-limit windows: none (no subscription)',
@@ -174,6 +181,7 @@ describe('status', () => {
       band: { reading: { context: 12, rateLimits: [{ kind: 'other', percentUsed: 30 }] } },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: ['context: 12% used, level ok, next level warm at 45%', 'other window: 30% used, no pace', 'session cache: no reading yet', 'fresh session: no reading', 'idle implementers: none'],
     },
     {
@@ -181,6 +189,7 @@ describe('status', () => {
       band: {},
       fresh: null,
       idle: ['a', 'b', 'c', 'd'].map(id => implementer(id.repeat(8), `impl-${id}`, 212_000, NOW - 3 * HOUR)),
+      isAutoCompactOn: false,
       expected: [
         'context: 12% used, level ok, next level warm at 45%',
         'rate-limit windows: none (no subscription)',
@@ -202,6 +211,7 @@ describe('status', () => {
       },
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: [
         'context: 12% used, level ok, next level warm at 45%',
         '7d window: 54% used, 193% projected at the reset, pace +201%, level over, runs out in 1d 10h (Thursday at 01:06), resets in 4d 8h (Saturday at 22:36), burst on: 1.3% per hour over the last 3 hours',
@@ -215,13 +225,29 @@ describe('status', () => {
       band: {},
       fresh: null,
       idle: [],
+      isAutoCompactOn: false,
       expected: ['context: 12% used, level ok, next level warm at 45%', 'rate-limit windows: none (no subscription)', 'session cache: no reading yet', 'fresh session: no reading', 'idle implementers: none'],
+    },
+    {
+      name: '[Success] When: auto-compact is on ; Should: suggest turning it off right after the context line',
+      band: { reading: { context: 12, rateLimits: [{ kind: 'five_hour', percentUsed: 100, resetsAt: FIVE }] } },
+      fresh: null,
+      idle: [],
+      isAutoCompactOn: true,
+      expected: [
+        'context: 12% used, level ok, next level warm at 45%',
+        'auto-compact is on: headroom works best with it off, see /config',
+        '5h window: 100% used, 146% projected at the reset, pace +100%, level over, out now, resets in 1h34 (16:10)',
+        'session cache: no reading yet',
+        'fresh session: no reading',
+        'idle implementers: none',
+      ],
     },
   ]
 
   for (const row of rows) {
     test(row.name, () => {
-      expect(status({ ...base, ...row.band }, row.fresh, row.idle)).toBe(row.expected.join('\n'))
+      expect(status({ ...base, ...row.band }, row.fresh, row.idle, row.isAutoCompactOn)).toBe(row.expected.join('\n'))
     })
   }
 })

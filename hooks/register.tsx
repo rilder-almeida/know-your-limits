@@ -4,7 +4,7 @@ import type { AgentInfo, AgentStatus, ElementConstructor, EngineInterface, Regis
 import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Pending, Reading, Samples, Sections, Told } from '../types'
 import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestFirst, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
-import { compact, fit, readingsOf, report } from './band'
+import { AUTO_COMPACT, compact, fit, readingsOf, report } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import { ladders } from './config'
 import type { Ladders, Tuning } from './config'
@@ -1015,12 +1015,21 @@ const usageWithBreakdown = ($: EngineInterface): Promise<SessionUsage> =>
     return $.session.usage()
   })
 
+const isAutoCompactOn = (usage: SessionUsage | undefined): boolean => usage?.context.breakdown?.isAutoCompactEnabled === true
+
+const reportNow = async ($: EngineInterface, config: Ladders): Promise<string> => {
+  const usage = await usageWithBreakdown($)
+  const text = report(await liveBandOf($, config, usage))
+
+  return isAutoCompactOn(usage) ? `${text}\n\n${AUTO_COMPACT}` : text
+}
+
 const statusNow = async ($: EngineInterface, config: Ladders): Promise<string> => {
   const usage = await usageWithBreakdown($)
   const band = await liveBandOf($, config, usage)
   const idle = config.agentsNote ? newestFirst(restingOf(band.implementers, await $.agent.list())) : []
 
-  return status(band, freshOf(usage.context.breakdown), idle)
+  return status(band, freshOf(usage.context.breakdown), idle, isAutoCompactOn(usage))
 }
 
 const PANE = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true } as const
@@ -1439,6 +1448,7 @@ export const register: Register = (on, options) => {
     const drawn = panelRows({
       band: await bandOf($, config, await read($, reading)),
       fresh: freshOf(usage?.context.breakdown),
+      isAutoCompactOn: isAutoCompactOn(usage),
       columns: e.props.bodyColumns,
       placement: e.props.placement,
       sections: open,
@@ -1471,6 +1481,6 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'headroom' }, $ =>
-    enqueue(async () => ((await openPane($)) ? {} : { text: report(await liveBandOf($, config, await $.session.usage())), isTextDisplayOnly: true as const })),
+    enqueue(async () => ((await openPane($)) ? {} : { text: await reportNow($, config), isTextDisplayOnly: true as const })),
   )
 }

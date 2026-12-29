@@ -129,6 +129,7 @@ Each window bar shows the share used in the level color, then in gray how far th
 | `fresh` | Where a new session would start: the context that is not conversation. |
 | `cache` | How long the main session's prompt cache stays warm, `cold`, or `active` while a turn runs. |
 | `if cold` | The tokens the next prompt writes to the cache once it is cold. |
+| `auto-compact on` | Auto-compact is on in Claude Code. headroom works best with it off. The row shows only while it is on. |
 
 The `subagents` card lists the three newest idle implementers, with their context, `began` and the cheaper choice. See [Subagents](#subagents).
 
@@ -372,6 +373,8 @@ context  52%  warm <65%
 Context is warm at 52%. The 5h window is ok at +12% pace and runs out 32m before its reset, at 13:44. The 7d window is warm at +39% pace and runs out 1d 23h before its reset, on Saturday at 07:41, so 5h is the tighter limit now.
 ```
 
+While auto-compact is on in Claude Code, the text also suggests turning it off.
+
 ## The status tool
 
 Claude can read the current state with a tool, `headroom_status`. The tool takes no input and changes nothing. Its description tells Claude to call it at three moments:
@@ -391,7 +394,7 @@ fresh session: starts at 6% (63k)
 idle implementers: none
 ```
 
-The reading is always the reading of the main session. A subagent that calls the tool gets the same reading. The answer lists every idle implementer, with the same line as [the note on each report](#the-note-on-each-report). Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. With `agents_note` set to `false`, the answer leaves out the implementers.
+The reading is always the reading of the main session. A subagent that calls the tool gets the same reading. The answer lists every idle implementer, with the same line as [the note on each report](#the-note-on-each-report). Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. With `agents_note` set to `false`, the answer leaves out the implementers. While auto-compact is on in Claude Code, the answer also suggests turning it off.
 
 `ask` and `block` never stop this tool, and Claude Code asks for no permission before it runs. To remove the tool, add `mcp__headroom__headroom_status` to the `deny` list of your Claude Code permissions.
 
@@ -495,7 +498,7 @@ headroom reads every number from Claude Code, so some Claude Code settings chang
 | Setting | What changes in headroom |
 |---|---|
 | The model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` | The context window that the context fill is a share of. At 45%, a 200K window holds 90K tokens, and a 1M window holds 450K. |
-| `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | When Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off. |
+| `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` | When Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off. While auto-compact is on, `/headroom` and `headroom_status` suggest turning it off. The switch is in `/config`, and it also turns off idle compaction. |
 | `promptCacheTtl`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`, `FORCE_PROMPT_CACHING_5M` | How long the cache of the main session stays warm. `↵`, the `cache` row and the shared file show the lifetime that Claude Code reports. |
 | `DISABLE_PROMPT_CACHING` and its forms per model | No prompt cache. `↵` does not show, the `cache` row reads `n/a`, and the summary says nothing about the cache. |
 | `subagentPromptCacheTtl`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` | How long the cache of a subagent stays warm: 5 minutes, or 1 hour with `1h`. The variable wins over the setting. `⟲`, the note and the `subagents` card follow the lifetime of each request. |
@@ -504,7 +507,7 @@ headroom reads every number from Claude Code, so some Claude Code settings chang
 | `CLAUDE_CONFIG_DIR` | The folder of the shared state file. |
 | `cleanupPeriodDays` | headroom removes from the shared file a session whose last heartbeat is older than this number of days. |
 
-The `fresh` row divides by the window that `/context` measures against. When `autoCompactWindow` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets a compaction window, `/context` measures against that window, also with auto-compact off. Then `fresh` and the context bar stand on two different bases.
+The `fresh` row divides by the window that `/context` measures against. With auto-compact on, that is the compaction window, which is 400K by default on a 1M window. Until the first response of a session, Claude Code reports that default as 1M, so `fresh` starts lower. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets that window also with auto-compact off. In these cases, `fresh` and the context bar stand on two different bases.
 
 ## Configuration
 

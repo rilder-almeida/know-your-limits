@@ -229,6 +229,52 @@ test('the command says why pace is missing', async ($, on) => {
   expect(text).toContain('no rate-limit windows (no subscription)')
 })
 
+test('[Success] When: the command answers as text ; Should: end with the auto-compact line only while it is on', async ($, on) => {
+  const world: { usage: ReturnType<Hook<'session.usage'>> } = { usage: { deny: 'unset' } }
+  const plainUsage: ReturnType<Hook<'session.usage'>> = { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } }
+  const { logs } = await simulate($, on, { 'ui.open': UNPLACED, 'session.usage': (_, e) => (e.breakdown === undefined ? plainUsage : world.usage) })
+
+  for (const row of [
+    {
+      name: '[Success] When: auto-compact is on ; Should: end with the line after a blank line',
+      usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10, breakdown: PROBE }, rateLimits: [] } },
+      text: `${REPORT_10}\n\n${HINT}`,
+      logs: [],
+    },
+    {
+      name: '[Success] When: auto-compact is on and there is no context figure ; Should: put the line after the bare lines',
+      usage: { value: { startedAt: NOW, context: { window: 1_000_000, breakdown: PROBE }, rateLimits: [] } },
+      text: `context n/a\nno rate-limit windows (no subscription)\n\n${HINT}`,
+      logs: [],
+    },
+    {
+      name: '[Success] When: auto-compact was turned off since the last run ; Should: give the report alone',
+      usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10, breakdown: PROBE_OFF }, rateLimits: [] } },
+      text: REPORT_10,
+      logs: [],
+    },
+    {
+      name: '[Success] When: the breakdown is absent ; Should: give the report alone',
+      usage: plainUsage,
+      text: REPORT_10,
+      logs: [],
+    },
+    {
+      name: '[Fail] When: the breakdown read fails ; Should: give the report alone and log it',
+      usage: { deny: 'breakdown down' },
+      text: REPORT_10,
+      logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
+    },
+  ] satisfies { name: string; usage: ReturnType<Hook<'session.usage'>>; text: string; logs: string[] }[]) {
+    const seen = logs.length
+
+    world.usage = row.usage
+
+    expect((await run($)).text, row.name).toBe(row.text)
+    expect(about(logs.slice(seen), ['headroom: the context breakdown']), row.name).toEqual(row.logs)
+  }
+})
+
 const BAND = {
   plugin: 'headroom',
   component: 'AbovePrompt',
@@ -624,6 +670,10 @@ const PROBE: SessionContextBreakdown = {
   apiUsage: null,
 }
 
+const PROBE_OFF: SessionContextBreakdown = { ...PROBE, isAutoCompactEnabled: false }
+
+const HINT = 'auto-compact is on: headroom works best with it off, see /config'
+
 const REPORT_10 = 'context  10%  ok <45%\nno rate-limit windows (no subscription)\n\nContext is ok at 10%.'
 
 const labelOf = async (ui: Pick<Mounted, 'find'>, key: string): Promise<unknown> => (await ui.find({ key }))?.props.label
@@ -978,36 +1028,47 @@ describe('the panel', () => {
     await pane.unmount()
   })
 
-  test('[Success] When: the pane reads the breakdown ; Should: draw where a fresh session starts', async ($, on) => {
+  test('[Success] When: the pane reads the breakdown ; Should: draw where a fresh session starts and whether auto-compact is on', async ($, on) => {
     const world: { usage: ReturnType<Hook<'session.usage'>> } = { usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } }
     const { logs } = await harness($, on, { 'session.usage': (_, e) => (e.breakdown === undefined ? { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } : world.usage) })
 
     for (const row of [
       {
-        name: '[Success] When: the breakdown is read ; Should: draw its fresh figure',
+        name: '[Success] When: the breakdown is read ; Should: draw its fresh figure and the auto-compact row',
         usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10, breakdown: PROBE }, rateLimits: [] } },
         fresh: 'fresh     starts at 6% (63k)',
+        hint: 'auto-compact on, see /config',
+        logs: [],
+      },
+      {
+        name: '[Success] When: the breakdown says auto-compact is off ; Should: draw no auto-compact row',
+        usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10, breakdown: PROBE_OFF }, rateLimits: [] } },
+        fresh: 'fresh     starts at 6% (63k)',
+        hint: undefined,
         logs: [],
       },
       {
         name: '[Success] When: the breakdown is absent ; Should: draw n/a and log nothing',
         usage: { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } },
         fresh: 'fresh     n/a',
+        hint: undefined,
         logs: [],
       },
       {
         name: '[Fail] When: the breakdown read fails ; Should: draw n/a and log it',
         usage: { deny: 'breakdown down' },
         fresh: 'fresh     n/a',
+        hint: undefined,
         logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
       },
-    ] satisfies { name: string; usage: ReturnType<Hook<'session.usage'>>; fresh: string; logs: string[] }[]) {
+    ] satisfies { name: string; usage: ReturnType<Hook<'session.usage'>>; fresh: string; hint: string | undefined; logs: string[] }[]) {
       const seen = logs.length
 
       world.usage = row.usage
       const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
 
       expect((await pane.find({ type: 'Text', text: /^fresh/ }))?.text.trimEnd(), row.name).toBe(row.fresh)
+      expect((await pane.find({ type: 'Text', text: /^auto-compact/ }))?.text.trimEnd(), row.name).toBe(row.hint)
       expect(about(logs.slice(seen), ['headroom: the context breakdown']), row.name).toEqual(row.logs)
       await pane.unmount()
     }
@@ -1197,7 +1258,7 @@ test('parallel calls share one ask', async ($, on) => {
   expect(ran.sort()).toEqual(['a', 'b'])
 })
 
-type TimerSetup = { armed?: { seed: Armed } | { raw: unknown }; submit?: 'broken' | { drop: string }; windows?: SessionRateLimit[]; down?: { now: boolean }; promptCache?: SessionPromptCache }
+type TimerSetup = { armed?: { seed: Armed } | { raw: unknown }; submit?: 'broken' | { drop: string }; windows?: SessionRateLimit[]; down?: { now: boolean }; promptCache?: SessionPromptCache; breakdown?: SessionContextBreakdown }
 
 const timer = async ($: Engine, on: On, setup: TimerSetup = {}) => {
   const { armed, submit, down = { now: false } } = setup
@@ -1261,7 +1322,7 @@ const timer = async ($: Engine, on: On, setup: TimerSetup = {}) => {
     'session.usage': () =>
       down.now
         ? { deny: 'usage down' }
-        : { value: { startedAt: NOW, context: { window: 1_000_000, percent: 20 }, rateLimits: windows, promptCache: setup.promptCache } },
+        : { value: { startedAt: NOW, context: { window: 1_000_000, percent: 20, breakdown: setup.breakdown }, rateLimits: windows, promptCache: setup.promptCache } },
   })
 
   const restart = () => {
@@ -1290,6 +1351,17 @@ test('[Success] When: the 5h window passes wake_at ; Should: arm the timer and w
   expect(prompts[0]).toContain('5h window reset')
   expect(prompts[0]).toContain('context  20%  ok <45%')
   expect(toasts).toEqual([])
+})
+
+test('[Success] When: the timer wakes while auto-compact is on ; Should: send the reading with no auto-compact line', async ($, on) => {
+  const { prompts, clock, measure } = await timer($, on, { breakdown: PROBE })
+
+  await measure(80, resetIn(HOUR))
+  await clock.advance(HOUR + 60_000)
+
+  expect(prompts).toHaveLength(1)
+  expect(prompts[0]).toContain('context  20%  ok <45%')
+  expect(prompts[0]).not.toContain('auto-compact')
 })
 
 test('one timer per reset', async ($, on) => {
@@ -4955,7 +5027,7 @@ describe('the status tool', () => {
     expect(commands).toEqual(['headroom'])
   })
 
-  test('[Success] When: the usage moved since the last measure ; Should: answer the live reading with the fresh figure', async ($, on) => {
+  test('[Success] When: the usage moved since the last measure ; Should: answer the live reading with the fresh figure and the auto-compact line', async ($, on) => {
     const { measure } = await harness($, on, {
       'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000, percent: 67, breakdown: PROBE }, rateLimits: [] } }),
     })
@@ -4966,12 +5038,22 @@ describe('the status tool', () => {
     expect(result).toBe(
       [
         'context: 67% used, level hot, next level full at 75%',
+        HINT,
         'rate-limit windows: none (no subscription)',
         'session cache: no reading yet',
         'fresh session: starts at 6% (63k)',
         'idle implementers: none',
       ].join('\n'),
     )
+  })
+
+  test('[Success] When: auto-compact is off ; Should: answer with no auto-compact line', async ($, on) => {
+    await simulate($, on, {
+      'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000, percent: 10, breakdown: PROBE_OFF }, rateLimits: [] } }),
+    })
+    const { result } = await askStatus($)
+
+    expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 45%', 'rate-limit windows: none (no subscription)'])
   })
 
   const gated: { name: string; options: PluginOptions; asked: number }[] = [
@@ -5101,14 +5183,14 @@ describe('the status tool', () => {
     expect(String(result).split('\n')[0]).toBe('context: 62% used, level hot, next level full at 75%')
   })
 
-  test('[Fail] When: the breakdown read fails ; Should: log it and answer the rest with no fresh reading', async ($, on) => {
+  test('[Fail] When: the breakdown read fails ; Should: log it and answer the rest with no fresh reading and no auto-compact line', async ($, on) => {
     const { logs } = await simulate($, on, {
       'session.usage': (_, e) =>
         e.breakdown === undefined ? { value: { startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] } } : { deny: 'breakdown down' },
     })
     const { result } = await askStatus($)
 
-    expect(String(result).split('\n')).toContain('context: 10% used, level ok, next level warm at 45%')
+    expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 45%', 'rate-limit windows: none (no subscription)'])
     expect(String(result).split('\n')).toContain('fresh session: no reading')
     expect(about(logs, ['headroom: the context breakdown'])).toEqual(['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'])
   })

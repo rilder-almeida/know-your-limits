@@ -9,10 +9,11 @@ import { duration, two } from './forecast'
 import { signed, timingOf } from './levels'
 import { localOf, summary } from './summary'
 
-/** What the panel draws from: the band's input, the `fresh` figure, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
+/** What the panel draws from: the band's input, the `fresh` figure, whether auto-compact is on, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
 export type PanelInput = {
   band: BandInput
   fresh: Fresh | null
+  isAutoCompactOn: boolean
   columns: number
   placement: RenderPropsOf['Pane']['placement']
   sections: Sections
@@ -141,8 +142,8 @@ const cacheOf = ({ main, now }: Readings): string => {
   return bound === null ? 'cold' : `warm ${bound} (${main.cache.ttl})`
 }
 
-/** The `this session` card at `columns` columns: the context bar and percent, then its `level`, `fresh`, `cache` and `if cold` rows, `n/a` where a figure is missing, each cut to fit. */
-export const sessionCard = (readings: Readings, config: Ladders, fresh: PanelInput['fresh'], columns: number): Span[][] => {
+/** The `this session` card at `columns` columns: the context bar and percent, then its `level`, `fresh`, `cache` and `if cold` rows, `n/a` where a figure is missing, and a last row that points to `/config` while auto-compact is on, each cut to fit. */
+export const sessionCard = (readings: Readings, config: Ladders, fresh: PanelInput['fresh'], isAutoCompactOn: boolean, columns: number): Span[][] => {
   const { figure } = readings.context
   const recache = readings.main.cache?.recacheTokens ?? null
   const rows: Span[][] = [
@@ -155,6 +156,7 @@ export const sessionCard = (readings: Readings, config: Ladders, fresh: PanelInp
     fact('fresh', { text: fresh === null ? 'n/a' : `starts at ${fresh.percent}% (${thousands(fresh.tokens)})` }),
     fact('cache', { text: cacheOf(readings) }),
     fact('if cold', { text: recache === null ? 'n/a' : `rewrites ${thousands(recache)}` }),
+    ...(isAutoCompactOn ? [[{ text: 'auto-compact on, see /config' }]] : []),
   ]
 
   return rows.map(row => fit(row, columns))
@@ -260,14 +262,14 @@ const paired = ([left, right]: [Span[][], Span[][]], columns: number): Span[][] 
 
 /** The panel's rows: the help when open, cut to the body width; the window cards, then the `this session` and `subagents` cards, each pair side by side off the dock from 65 columns, else stacked, a blank row between; the summary when open, else empty; the labels of the two footer buttons, `▸` when a section is closed and `▾` when it is open. */
 export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][]; summary: string; footer: { summary: string; help: string } } => {
-  const { band, fresh, columns, placement, sections } = input
+  const { band, fresh, isAutoCompactOn, columns, placement, sections } = input
   const readings = readingsOf(band)
   const isWide = placement !== 'dock' && columns >= WIDE
   const card = isWide ? Math.floor((columns - GAP) / 2) : columns
   const [first, second] = readings.windows.filter(one => one.isKnown).map(one => windowCard(one, readings, card))
   const pairs: [Span[][], Span[][]][] = [
     [first ?? [], second ?? []],
-    [sessionCard(readings, band.config, fresh, card), agentsCard(band, card)],
+    [sessionCard(readings, band.config, fresh, isAutoCompactOn, card), agentsCard(band, card)],
   ]
   const blocks = isWide ? pairs.map(pair => paired(pair, card)) : pairs.flat()
 

@@ -1,6 +1,6 @@
 import type { Fresh, Implementer, LevelName, MainSession } from '../types'
 import { noteOf, thousands, warmUntil } from './agents'
-import { readingsOf } from './band'
+import { AUTO_COMPACT, readingsOf } from './band'
 import type { BandInput, ContextReading, Readings, WindowReading } from './band'
 import { span } from './burst'
 import type { Ladders } from './config'
@@ -66,12 +66,13 @@ const cacheLine = ({ status, cache }: MainSession, readings: Readings): string =
   return `session cache: ${state}, ${cache.ttl} lifetime${rewrite}`
 }
 
-/** The reading headroom gives the model: context, one line per window, the session cache, where a fresh session starts and one resume line per idle implementer given. */
-export const status = (band: BandInput, fresh: Fresh | null, idle: readonly Implementer[]): string => {
+/** The reading headroom gives the model: context, the auto-compact line while it is on, one line per window, the session cache, where a fresh session starts and one resume line per idle implementer given. */
+export const status = (band: BandInput, fresh: Fresh | null, idle: readonly Implementer[], isAutoCompactOn: boolean): string => {
   const readings = readingsOf(band)
 
   return [
     contextLine(readings.context, band.config.context),
+    ...(isAutoCompactOn ? [AUTO_COMPACT] : []),
     ...(readings.windows.length === 0 ? ['rate-limit windows: none (no subscription)'] : readings.windows.map(one => windowLine(one, readings))),
     cacheLine(readings.main, readings),
     `fresh session: ${fresh === null ? 'no reading' : `starts at ${fresh.percent}% (${thousands(fresh.tokens)})`}`,
