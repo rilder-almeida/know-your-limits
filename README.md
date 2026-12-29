@@ -153,9 +153,9 @@ This example uses the default configuration.
 | The session starts. | `●○○○` in gray. | Nothing. |
 | The context fill reaches 45%. | The dots turn yellow (`●●○○`). | `headroom: context warm 45%: consider a fresh session at the next natural stop point` |
 | The 7-day pace passes +20%. | The `7d` block turns yellow. | The same kind of line, with the run-out time. |
-| A large file read adds 12% of context in one tool call. | The row ends with `󰈸`. | `headroom: context burst, up 12% in the last 1 tool call` |
+| A large file read adds 12% of context in one tool call. | The row ends with `󰈸`. | `headroom: now context 57% (warm, hot at 65%)` and `headroom: context burst, up 12% in the last 1 tool call` |
 | The context fill reaches 75%. | The dots turn red (`●●●●`). At the next tool call, headroom asks you whether to block tools. | The question waits for your answer. |
-| You run `/compact`. | The dots go back to gray. | A line for any level that is still at `warm` or higher. |
+| You run `/compact`. | The dots go back to gray. | `headroom: context back to ok, 20%`, and a line for any level that is still at `warm` or higher. |
 
 ## Levels
 
@@ -175,9 +175,9 @@ Each number has three levels above `ok`. Each level has a threshold and an actio
 | Action | What you see | What Claude gets | Until when |
 |---|---|---|---|
 | `none` | The band only. | Nothing. | Always. |
-| `alert` | The band only. | One line about the level. | The level changes. |
-| `ask` | A question before the next tool call. | The tool result, or a refusal after a `Block` answer. | The level changes. |
-| `block` | The band only. | A refusal for every tool call but `headroom_status`. | The level changes. |
+| `alert` | The band only. | One line about the level, then short readings. | The level changes. |
+| `ask` | A question before the next tool call. | The level line and short readings, then the tool result, or a refusal after a `Block` answer. | The level changes. |
+| `block` | The band only. | The level line and short readings, then a refusal for every tool call but `headroom_status`. | The level changes. |
 
 If two levels are active, the most severe action counts. No level uses `block` by default.
 
@@ -195,7 +195,15 @@ A pace line also gives the run-out time:
 headroom: 7d pace warm +39%, out in 2d 19h: spending faster than the window allows, ease off
 ```
 
-If the context or pace falls back to `ok`, Claude gets no line. The band shows the change. If several tool results arrive at the same time, Claude gets the line once.
+While the context or the pace stays above `ok`, each prompt that you send carries a short reading for Claude. A prompt that you type while a turn runs carries none, and the next tool result or prompt does.
+
+```
+headroom: now context 53% (warm, hot at 65%), 7d pace +34% (warm), out in 2d 8h
+```
+
+In a long turn, Claude also gets a reading each time the context grows 5 points. When a number falls back to `ok`, Claude gets one line, for example `headroom: context back to ok, 20%`. You do not see these lines. A level with the action `none` sends none of them.
+
+If several tool results arrive at the same time, Claude gets the line once.
 
 ### `ask`
 

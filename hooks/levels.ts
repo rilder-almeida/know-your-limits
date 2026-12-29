@@ -139,6 +139,24 @@ export const paceHit = (
 export const stageOf = (hit: Hit | null, ladder: readonly Level[]): number =>
   hit === null ? 0 : ladder.findIndex(level => level.name === hit.level.name) + 1
 
+/** The hits whose action tells Claude: `alert` and above. */
+export const audible = ({ context, pace }: Active): Active => {
+  const kept = (hit: Hit | null): Hit | null => (hit !== null && atLeast(hit.level.action, 'alert') ? hit : null)
+
+  return { context: kept(context), pace: kept(pace) }
+}
+
+/** The short reading Claude gets between level changes: each number above `ok` with its level, the next context level and the pace's run-out time; empty with none. */
+export const nowLine = ({ context, pace }: Active, ladder: readonly Level[], out?: string): string => {
+  const next = context === null ? undefined : ladder[ladder.findIndex(level => level.name === context.level.name) + 1]
+  const parts = [
+    ...(context === null ? [] : [`context ${context.value}% (${context.level.name}${next === undefined ? '' : `, ${next.name} at ${next.at}%`})`]),
+    ...(pace?.ladder !== 'pace' ? [] : [`${pace.window} pace ${signed(pace.value)} (${pace.level.name})${out === undefined ? '' : `, out in ${out}`}`]),
+  ]
+
+  return parts.length === 0 ? '' : `headroom: now ${parts.join(', ')}`
+}
+
 /** The bound that ends a value's level: `<65%` below the next threshold, `>75%` past the last one. */
 export const rangeOf = (value: number, ladder: readonly Level[]): string => {
   const next = ladder.find(level => level.at > value)

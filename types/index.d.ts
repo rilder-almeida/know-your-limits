@@ -15,6 +15,12 @@ export type Hit =
 /** The current level of each ladder, null when none is reached. */
 export type Active = { context: Hit | null; pace: Hit | null }
 
+/** What waits for the next text Claude reads: how many level changes were seen, the lines of the last one, each with its level, and the burst lines, each with the number it is about. */
+export type Pending = { change: number; levels: { hit: Hit; text: string }[]; bursts: { ladder: Hit['ladder']; text: string }[] }
+
+/** What the last line to Claude said is above `ok`: the context percent and the window of the pace, null for a number it holds at `ok`. A return to `ok` counts from the moment its prompt leaves, any other line from the moment Claude gets it. */
+export type Told = { context: number | null; pace: '5h' | '7d' | null }
+
 /** The calibration numbers behind bursts, projections and the reset timer, durations in milliseconds. */
 export type Tuning = {
   burst: { five_hour: { factor: number; release: number }; seven_day: { factor: number; release: number } }
@@ -86,7 +92,8 @@ declare module 'claude-code' {
   interface PluginState {
     headroom: {
       levels: Shaped<Active>
-      pending: string | null
+      pending: Shaped<Pending>
+      told: Shaped<Told>
       grant: Shaped<Grant>
       armedFor: Shaped<Armed | null>
       reading: Reading | null

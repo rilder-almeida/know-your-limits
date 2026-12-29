@@ -2,10 +2,12 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { ladders } from './config'
 import {
+  audible,
   contextHit,
   effective,
   isKind,
   line,
+  nowLine,
   paceHit,
   paceOf,
   rangeOf,
@@ -17,6 +19,7 @@ import {
   windowHit,
 } from './levels'
 import type { Limit } from './levels'
+import type { Action, Active, Hit } from '../types'
 import { projectionOf } from './forecast'
 
 const D = ladders({})
@@ -276,6 +279,33 @@ describe('line', () => {
   ] as const) {
     test(name, () => {
       expect(line(hit, out)).toBe(expected)
+    })
+  }
+})
+
+describe('nowLine', () => {
+  for (const row of [
+    { name: '[Success] When: only the context is above ok ; Should: give it with its next level', active: { context: hot66, pace: null }, out: undefined, expected: 'headroom: now context 66% (hot, full at 75%)' },
+    { name: '[Success] When: only the pace is above ok ; Should: give its window, value and run-out', active: { context: null, pace: warm7d }, out: '2d 2h', expected: 'headroom: now 7d pace +39% (warm), out in 2d 2h' },
+    { name: '[Success] When: both are above ok and the window lasts ; Should: give both with no run-out', active: { context: full, pace: warm7d }, out: undefined, expected: 'headroom: now context 77% (full), 7d pace +39% (warm)' },
+    { name: '[Success] When: nothing is above ok ; Should: give no text', active: { context: null, pace: null }, out: undefined, expected: '' },
+  ] satisfies { name: string; active: Active; out: string | undefined; expected: string }[]) {
+    test(row.name, () => {
+      expect(nowLine(row.active, D.context, row.out)).toBe(row.expected)
+    })
+  }
+})
+
+describe('audible', () => {
+  for (const row of [
+    { name: '[Success] When: the action is none ; Should: drop the hit', action: 'none', isKept: false },
+    { name: '[Success] When: the action is alert ; Should: keep the hit', action: 'alert', isKept: true },
+    { name: '[Success] When: the action is block ; Should: keep the hit', action: 'block', isKept: true },
+  ] satisfies { name: string; action: Action; isKept: boolean }[]) {
+    test(row.name, () => {
+      const context: Hit = { ...hot66, level: { ...hot66.level, action: row.action } }
+
+      expect(audible({ context, pace: null })).toEqual({ context: row.isKept ? context : null, pace: null })
     })
   }
 })

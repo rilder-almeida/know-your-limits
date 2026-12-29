@@ -1,7 +1,8 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, ToolSpec, TurnUsage } from 'claude-code'
+import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, EngineInterface, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, ToolSpec, TurnUsage } from 'claude-code'
 import type { Engine, Mounted } from 'claude-code/testing'
 
+import { register } from './register'
 import { parseShared, pathsOf } from './state'
 import type { SessionEntry, Shared } from './state'
 import type { Armed, MainSession } from '../types'
@@ -242,8 +243,8 @@ const BAND = {
   },
 } as const
 
-const submit = ($: Engine, text: string) =>
-  $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+const submit = ($: Engine, text: string, turnId?: string) =>
+  $.prompt.submit({ text, wait: false, origin: { kind: 'composer' }, ...(turnId === undefined ? {} : { turnId }) })
 
 const harness = async ($: Engine, on: On, over: Overrides = {}, world: World = {}) => {
   const toasts: string[] = []
@@ -300,14 +301,14 @@ test('a rise past alert queues one line', async ($, on) => {
   expect(contexts).toEqual([[WARM_50]])
 })
 
-test('the line reaches the model once', async ($, on) => {
+test('[Success] When: two prompts follow one level change ; Should: give the level line once, then a short reading', async ($, on) => {
   const { contexts, measure } = await harness($, on)
 
   await measure(50)
   await submit($, 'hi')
   await submit($, 'again')
 
-  expect(contexts).toEqual([[WARM_50], undefined])
+  expect(contexts).toEqual([[WARM_50], ['headroom: now context 50% (warm, hot at 65%)']])
 })
 
 test('a finished tool refreshes the level mid-turn', async ($, on) => {
@@ -368,7 +369,7 @@ test('[Success] When: the first load of the stored levels fails and the second w
   const second = await toolResult($, 't2')
 
   expect(logs.filter(text => text.includes('its stored levels could not load') && text.includes('disk busy'))).toHaveLength(1)
-  expect(first.additionalContext).toBeUndefined()
+  expect(first.additionalContext).toEqual(['headroom: now context 50% (warm, hot at 65%)'])
   expect(second.additionalContext).toEqual([WARM_50])
 })
 
@@ -456,7 +457,7 @@ test('a burst tells the model when it lights, keeps quiet in its pause, and tell
   ])
 })
 
-test('the line reaches the model mid-turn', async ($, on) => {
+test('[Success] When: a tool result took the level line ; Should: give the next prompt a short reading', async ($, on) => {
   const { contexts, measure } = await harness($, on)
 
   await measure(50)
@@ -469,18 +470,19 @@ test('the line reaches the model mid-turn', async ($, on) => {
   await submit($, 'hi')
 
   expect(after.additionalContext).toEqual([WARM_50])
-  expect(contexts).toEqual([undefined])
+  expect(contexts).toEqual([['headroom: now context 50% (warm, hot at 65%)']])
 })
 
-test('a fall back to ok tells nothing', async ($, on) => {
+test('[Success] When: the context falls back to ok ; Should: tell the model once', async ($, on) => {
   const { contexts, measure } = await harness($, on)
 
   await measure(50)
   await submit($, 'hi')
   await measure(10)
   await submit($, 'again')
+  await submit($, 'more')
 
-  expect(contexts).toEqual([[WARM_50], undefined])
+  expect(contexts).toEqual([[WARM_50], ['headroom: context back to ok, 10%'], undefined])
 })
 
 const HOT_67 = 'headroom: context hot 67%: finish the current piece only, then start a fresh session'
@@ -5124,5 +5126,1474 @@ describe('the status tool', () => {
 
     expect(deny).toBe('headroom: the session could not be read: HooksError: headroom: $.session.usage: usage down')
     expect(about(logs, ['headroom: the status tool'])).toEqual(['headroom: the status tool could not read the session: HooksError: headroom: $.session.usage: usage down'])
+  })
+})
+
+type TalkStep = { do: 'prompt' | 'measure' | 'send' | 'typedOver' | 'tool' | 'subagent'; at: number | undefined; limits?: SessionRateLimit[] }
+
+const talk = async ($: Engine, on: On, over: Overrides = {}) => {
+  const live: { percent: number | undefined; limits: SessionRateLimit[] } = { percent: 10, limits: [] }
+  const prompted: (string | undefined)[] = []
+  const door: { answer: 'enter' | 'drop' | 'break' | 'hold'; held: ((answer: 'enter' | 'drop') => void)[] } = { answer: 'enter', held: [] }
+  const { logs, clock } = await simulate($, on, {
+    'session.usage': () => ({ value: { startedAt: NOW, context: { window: 1_000_000, percent: live.percent }, rateLimits: live.limits } }),
+    'prompt.submit': async (_, e) => {
+      prompted.push(e.context?.join('\n'))
+
+      if (door.answer === 'break') {
+        throw new Error('host gone')
+      }
+
+      const answer = door.answer === 'hold' ? await new Promise<'enter' | 'drop'>(resolve => door.held.push(resolve)) : door.answer
+
+      return answer === 'drop' ? { drop: 'blocked' } : { text: e.text }
+    },
+    ...over,
+  })
+
+  const say = async (step: TalkStep): Promise<string | undefined> => {
+    live.percent = step.at
+    live.limits = step.limits ?? []
+
+    if (step.do === 'prompt' || step.do === 'measure') {
+      await $.session.measure({ context: { window: 1_000_000, percent: step.at }, rateLimits: live.limits, changed: ['context', 'rateLimits'] })
+    }
+
+    if (step.do === 'measure') {
+      return undefined
+    }
+
+    if (step.do === 'prompt' || step.do === 'send' || step.do === 'typedOver') {
+      await submit($, 'hi', step.do === 'typedOver' ? 'turn-1' : undefined)
+
+      return prompted.at(-1)
+    }
+
+    const ran = await $.classic.PostToolUse({
+      tool_name: 'Read',
+      tool_input: {},
+      tool_response: {},
+      tool_use_id: 't',
+      ...(step.do === 'subagent' ? { agent_id: A } : {}),
+    })
+
+    return ran.additionalContext?.join('\n')
+  }
+
+  return { say, prompted, logs, clock, live, door }
+}
+
+const seven = (percentUsed: number): SessionRateLimit[] => [{ kind: 'seven_day', percentUsed, resetsAt: resetIn(84 * HOUR) }]
+const five = (percentUsed: number, left = 2.5 * HOUR): SessionRateLimit[] => [{ kind: 'five_hour', percentUsed, resetsAt: resetIn(left) }]
+
+const SEVEN_WARM = 'headroom: 7d pace warm +22%, out in 2d 20h: spending faster than the window allows, ease off'
+const FIVE_HOT = 'headroom: 5h pace hot +50%, out in 1h40: show the pace and ask before starting long work'
+const FIVE_BURST = 'headroom: 5h burst, 120% per hour over the last 20 minutes'
+const WARM_45 = 'headroom: context warm 45%: consider a fresh session at the next natural stop point'
+
+describe('the readings between levels', () => {
+  const talks: { name: string; options?: PluginOptions; steps: (TalkStep & { gets: string | undefined })[] }[] = [
+    {
+      name: '[Success] When: prompts come while the context and the pace stand above ok ; Should: give the reading with each one',
+      steps: [
+        { do: 'prompt', at: 53, limits: seven(55), gets: `headroom: context warm 53%: consider a fresh session at the next natural stop point\n${SEVEN_WARM}` },
+        { do: 'prompt', at: 53, limits: seven(55), gets: 'headroom: now context 53% (warm, hot at 65%), 7d pace +22% (warm), out in 2d 20h' },
+        { do: 'prompt', at: 20, limits: seven(55), gets: `${SEVEN_WARM}\nheadroom: context back to ok, 20%` },
+        { do: 'prompt', at: 20, limits: seven(55), gets: 'headroom: now 7d pace +22% (warm), out in 2d 20h' },
+      ],
+    },
+    {
+      name: '[Success] When: the context stands at the last level ; Should: name the level alone',
+      steps: [
+        { do: 'prompt', at: 78, gets: 'headroom: context full 78%: stop now and start a fresh session' },
+        { do: 'prompt', at: 79, gets: 'headroom: now context 79% (full)' },
+      ],
+    },
+    {
+      name: '[Success] When: a long turn fills the context ; Should: give a reading at each 5 points since the last value',
+      steps: [
+        { do: 'tool', at: 45, gets: WARM_45 },
+        { do: 'tool', at: 49, gets: undefined },
+        { do: 'tool', at: 50, gets: 'headroom: now context 50% (warm, hot at 65%)' },
+        { do: 'tool', at: 54, gets: undefined },
+        { do: 'prompt', at: 54, gets: 'headroom: now context 54% (warm, hot at 65%)' },
+        { do: 'tool', at: 58, gets: 'headroom: context burst, up 13% in the last 4 tool calls' },
+        { do: 'tool', at: 59, gets: 'headroom: now context 59% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Success] When: a compaction empties the context in a turn ; Should: say once that it is back to ok',
+      steps: [
+        { do: 'tool', at: 66, gets: 'headroom: context hot 66%: finish the current piece only, then start a fresh session' },
+        { do: 'tool', at: 20, gets: 'headroom: context back to ok, 20%' },
+        { do: 'tool', at: 21, gets: undefined },
+        { do: 'prompt', at: 21, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the context figure is missing after a level ; Should: say nothing until it returns',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'prompt', at: undefined, gets: undefined },
+        { do: 'prompt', at: 12, gets: 'headroom: context back to ok, 12%' },
+      ],
+    },
+    {
+      name: '[Success] When: the pace falls back to ok ; Should: give its window and value once',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'prompt', at: 10, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the window of the pace resets ; Should: say that it has no pace yet, once',
+      steps: [
+        { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
+        { do: 'prompt', at: 10, limits: five(1, 4.9 * HOUR), gets: 'headroom: 5h window reset, no pace yet' },
+        { do: 'prompt', at: 10, limits: five(1, 4.9 * HOUR), gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the rate-limit windows disappear from the reading ; Should: say nothing about the pace',
+      steps: [
+        { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
+        { do: 'prompt', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the action of the level is none ; Should: give no reading and no return to ok',
+      options: { context_warm_action: 'none' },
+      steps: [
+        { do: 'prompt', at: 50, gets: undefined },
+        { do: 'tool', at: 60, gets: undefined },
+        { do: 'prompt', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: a tool result comes while the pace stands above ok ; Should: give no pace reading and still say its return to ok',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'tool', at: 10, limits: seven(55), gets: undefined },
+        { do: 'prompt', at: 10, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%' },
+      ],
+    },
+    {
+      name: '[Success] When: the context figure is missing while the pace stands above ok ; Should: still give the pace reading',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'prompt', at: undefined, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'prompt', at: undefined, limits: seven(55), gets: 'headroom: now 7d pace +22% (warm), out in 2d 20h' },
+      ],
+    },
+    {
+      name: '[Success] When: the window of the pace keeps no reset time ; Should: say nothing about the pace',
+      steps: [
+        { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
+        { do: 'prompt', at: 10, limits: [{ kind: 'five_hour', percentUsed: 60 }], gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the reset time of the pace window passes with no new reading ; Should: say that it has no pace yet',
+      steps: [
+        { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
+        { do: 'prompt', at: 10, limits: five(60, -HOUR), gets: 'headroom: 5h window reset, no pace yet' },
+      ],
+    },
+    {
+      name: '[Success] When: the second window falls back to ok ; Should: name that window',
+      steps: [
+        { do: 'prompt', at: 10, limits: [...five(20), ...seven(55)], gets: SEVEN_WARM },
+        { do: 'prompt', at: 10, limits: [...five(20), ...seven(40)], gets: 'headroom: 7d pace back to ok, -33%' },
+      ],
+    },
+    {
+      name: '[Success] When: the context action is none beside a pace line ; Should: leave the context out of every line',
+      options: { context_warm_action: 'none' },
+      steps: [
+        { do: 'prompt', at: 50, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+      ],
+    },
+    {
+      name: '[Success] When: the pace action is none beside a context line ; Should: leave the pace out of every line',
+      options: { pace_warm_action: 'none' },
+      steps: [
+        { do: 'prompt', at: 45, limits: seven(55), gets: WARM_45 },
+        { do: 'prompt', at: 45, limits: seven(55), gets: 'headroom: now context 45% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Success] When: a tool of a subagent finishes first ; Should: keep the line for the main session',
+      steps: [
+        { do: 'subagent', at: 45, gets: undefined },
+        { do: 'tool', at: 45, gets: WARM_45 },
+        { do: 'subagent', at: 51, gets: undefined },
+        { do: 'tool', at: 51, gets: 'headroom: now context 51% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Success] When: a burst lights inside a level ; Should: give the reading, then the burst',
+      steps: [
+        { do: 'tool', at: 46, gets: 'headroom: context warm 46%: consider a fresh session at the next natural stop point' },
+        { do: 'tool', at: 57, gets: 'headroom: now context 57% (warm, hot at 65%)\nheadroom: context burst, up 11% in the last 1 tool call' },
+      ],
+    },
+    {
+      name: '[Success] When: a context line waits and the context is already back to ok ; Should: say the return once',
+      steps: [
+        { do: 'prompt', at: 46, gets: 'headroom: context warm 46%: consider a fresh session at the next natural stop point' },
+        { do: 'measure', at: 66, gets: undefined },
+        { do: 'send', at: 10, gets: 'headroom: context hot 66%: finish the current piece only, then start a fresh session\nheadroom: context back to ok, 10%' },
+        { do: 'send', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: a pace line waits and its window has already reset ; Should: say the reset once',
+      steps: [
+        { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
+        { do: 'measure', at: 10, limits: five(90), gets: undefined },
+        { do: 'send', at: 10, limits: five(1, 4.9 * HOUR), gets: 'headroom: 5h pace over +800%, out in 16m: start nothing new, finish the current step, then pause\nheadroom: 5h window reset, no pace yet' },
+        { do: 'send', at: 10, limits: five(1, 4.9 * HOUR), gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: a pace line waits for one window and the told window falls back to ok ; Should: say that the waiting window reset',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'measure', at: 10, limits: [...five(90), ...seven(55)], gets: undefined },
+        { do: 'send', at: 10, limits: [...five(1, 4.9 * HOUR), ...seven(40)], gets: 'headroom: 5h pace over +800%, out in 16m: start nothing new, finish the current step, then pause\nheadroom: 5h window reset, no pace yet' },
+        { do: 'send', at: 10, limits: [...five(1, 4.9 * HOUR), ...seven(40)], gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: a context line waits and the context grew 5 points inside its level before a tool result ; Should: give the line alone, then a reading',
+      steps: [
+        { do: 'subagent', at: 45, gets: undefined },
+        { do: 'tool', at: 51, gets: WARM_45 },
+        { do: 'tool', at: 52, gets: 'headroom: now context 52% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Success] When: a prompt is typed over a running turn while a level line waits ; Should: give it no line and give the line to the next tool result',
+      steps: [
+        { do: 'measure', at: 45, gets: undefined },
+        { do: 'typedOver', at: 45, gets: undefined },
+        { do: 'tool', at: 45, gets: WARM_45 },
+      ],
+    },
+    {
+      name: '[Success] When: a prompt is typed over a running turn that ends with no tool result ; Should: give the waiting line to the next prompt',
+      steps: [
+        { do: 'measure', at: 45, gets: undefined },
+        { do: 'typedOver', at: 45, gets: undefined },
+        { do: 'send', at: 45, gets: WARM_45 },
+      ],
+    },
+    {
+      name: '[Success] When: a prompt is typed over a running turn after the context fell to ok ; Should: give the return to the next tool result',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'typedOver', at: 10, gets: undefined },
+        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Success] When: a prompt is typed over a running turn while the context stands above ok ; Should: count the 5 points from the last value that Claude read',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'typedOver', at: 49, gets: undefined },
+        { do: 'tool', at: 50, gets: 'headroom: now context 50% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Success] When: a context line waits and the pace is above ok with no line of its own ; Should: give the context line, then a reading of the pace alone',
+      steps: [
+        { do: 'measure', at: 45, gets: undefined },
+        { do: 'send', at: 45, limits: seven(55), gets: `${WARM_45}\nheadroom: now 7d pace +22% (warm), out in 2d 20h` },
+        { do: 'send', at: 45, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%\nheadroom: now context 45% (warm, hot at 65%)' },
+      ],
+    },
+  ]
+
+  for (const row of talks) {
+    test(row.name, { options: row.options ?? {} }, async ($, on) => {
+      const { say } = await talk($, on)
+      const got: (string | undefined)[] = []
+
+      for (const step of row.steps) {
+        got.push(await say(step))
+      }
+
+      expect(got).toEqual(row.steps.map(step => step.gets))
+    })
+  }
+
+  test('[Success] When: parallel tool results pass the 5 points together ; Should: give one reading', async ($, on) => {
+    const { say } = await talk($, on)
+
+    await say({ do: 'tool', at: 45 })
+    const got = await Promise.all([say({ do: 'tool', at: 50 }), say({ do: 'tool', at: 50 }), say({ do: 'tool', at: 50 })])
+
+    expect(got.filter(text => text !== undefined)).toEqual(['headroom: now context 50% (warm, hot at 65%)'])
+  })
+
+  for (const row of [
+    { name: '[Success] When: a burst waits and the context rises to a level ; Should: give the level line, then the burst', from: 42, to: 46, gets: `headroom: context warm 46%: consider a fresh session at the next natural stop point\n${FIVE_BURST}` },
+    { name: '[Success] When: a burst waits and the context falls to ok ; Should: give the return to ok, then the burst', from: 50, to: 10, gets: `headroom: context back to ok, 10%\n${FIVE_BURST}` },
+  ] satisfies { name: string; from: number; to: number; gets: string }[]) {
+    test(row.name, async ($, on) => {
+      const { say, clock } = await talk($, on)
+
+      await say({ do: 'tool', at: row.from, limits: five(1, 4.8 * HOUR) })
+      await clock.advance(12 * 60_000)
+      await $.session.measure({ context: { window: 1_000_000, percent: row.from }, rateLimits: five(25, 4.8 * HOUR), changed: ['rateLimits'] })
+
+      expect(await say({ do: 'tool', at: row.to, limits: five(25, 4.8 * HOUR) })).toBe(row.gets)
+    })
+  }
+
+  test('[Success] When: a burst waits and a tool call lights another ; Should: give both after the level line', async ($, on) => {
+    const { say, clock } = await talk($, on)
+
+    await say({ do: 'tool', at: 42, limits: five(1, 4.8 * HOUR) })
+    await clock.advance(12 * 60_000)
+    await $.session.measure({ context: { window: 1_000_000, percent: 42 }, rateLimits: five(25, 4.8 * HOUR), changed: ['rateLimits'] })
+
+    expect(await say({ do: 'tool', at: 57, limits: five(25, 4.8 * HOUR) })).toBe(
+      `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${FIVE_BURST}\nheadroom: context burst, up 15% in the last 1 tool call`,
+    )
+  })
+
+  test('[Fail] When: the report of the reset timer is dropped ; Should: say later that the window reset', async ($, on) => {
+    const prompted: (string | undefined)[] = []
+    const { say, clock } = await talk($, on, {
+      'prompt.submit': (_, e) => {
+        if (e.origin.kind === 'plugin') {
+          return { drop: 'busy' }
+        }
+
+        prompted.push(e.context?.join('\n'))
+
+        return { text: e.text }
+      },
+    })
+
+    await say({ do: 'prompt', at: 50, limits: five(90, HOUR) })
+    await clock.advance(HOUR + 60_000)
+    await say({ do: 'prompt', at: 50, limits: five(1, 5.9 * HOUR) })
+
+    expect(prompted.at(-1)).toBe('headroom: context warm 50%: consider a fresh session at the next natural stop point\nheadroom: 5h window reset, no pace yet')
+  })
+
+  test('[Success] When: the reset timer wakes the session while the 7d pace is the worse ; Should: still say later that the 7d pace is back to ok', async ($, on) => {
+    const { say, clock } = await talk($, on)
+
+    await say({ do: 'prompt', at: 10, limits: [...five(90, HOUR), ...seven(95)] })
+    await clock.advance(HOUR + 60_000)
+
+    expect(await say({ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)] })).toBe('headroom: 7d pace back to ok, -35%')
+  })
+
+  test('[Success] When: a tool result follows a resume into the same level ; Should: give the reading', async ($, on) => {
+    const { say } = await talk($, on)
+
+    await say({ do: 'prompt', at: 50 })
+    await $.session.end({ reason: 'resume', sessionId: 'one', resume: { id: 'two' } })
+
+    expect(await say({ do: 'tool', at: 57 })).toBe('headroom: now context 57% (warm, hot at 65%)')
+  })
+
+  test('[Success] When: the conversation is cleared ; Should: say nothing about the return to ok', async ($, on) => {
+    const { say } = await talk($, on)
+
+    await say({ do: 'prompt', at: 50 })
+    await $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } })
+
+    expect(await say({ do: 'prompt', at: 5 })).toBeUndefined()
+  })
+
+  test('[Success] When: the reset timer wakes the session ; Should: add no reading to its report and no reset line after it', async ($, on) => {
+    const { say, prompted, clock } = await talk($, on)
+
+    await say({ do: 'prompt', at: 50, limits: five(90, HOUR) })
+    await clock.advance(HOUR + 60_000)
+
+    expect(prompted).toHaveLength(2)
+    expect(prompted[1]).toBeUndefined()
+    expect(await say({ do: 'prompt', at: 50, limits: five(1, 5 * HOUR) })).toBe('headroom: context warm 50%: consider a fresh session at the next natural stop point')
+  })
+
+  type Seen = { at: number | undefined; limits: SessionRateLimit[] }
+
+  const reports: { name: string; options?: PluginOptions; before: Seen; woken: Seen; then: (TalkStep & { gets: string | undefined })[] }[] = [
+    {
+      name: '[Success] When: the reset report gives a told context at ok ; Should: say no return to ok after it',
+      before: { at: 50, limits: five(90, HOUR) },
+      woken: { at: 10, limits: five(1, 5 * HOUR) },
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: undefined }],
+    },
+    {
+      name: '[Success] When: the reset report gives a higher context ; Should: count the 5 points from the value in it',
+      before: { at: 50, limits: five(76, HOUR / 4) },
+      woken: { at: 57, limits: five(1, 5 * HOUR) },
+      then: [
+        { do: 'tool', at: 60, limits: five(1, 5 * HOUR), gets: undefined },
+        { do: 'tool', at: 62, limits: five(1, 5 * HOUR), gets: 'headroom: now context 62% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Success] When: the reset report is the first to give a context above ok ; Should: say later that it is back to ok',
+      before: { at: 10, limits: five(90, HOUR) },
+      woken: { at: 50, limits: five(1, 5 * HOUR) },
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'headroom: context back to ok, 10%' }],
+    },
+    {
+      name: '[Success] When: the reset report is the first to give a pace above ok ; Should: say later that it is back to ok',
+      before: { at: 10, limits: five(90, HOUR) },
+      woken: { at: 10, limits: [...five(1, 5 * HOUR), ...seven(70)] },
+      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: 'headroom: 7d pace back to ok, -35%' }],
+    },
+    {
+      name: '[Success] When: the reset report gives a told pace at ok ; Should: say no return to ok after it',
+      before: { at: 10, limits: [...five(76, HOUR / 4), ...seven(55)] },
+      woken: { at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)] },
+      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: undefined }],
+    },
+    {
+      name: '[Success] When: the reset report has no 7d window ; Should: still say later that the 7d pace is back to ok',
+      before: { at: 10, limits: [...five(76, HOUR / 4), ...seven(55)] },
+      woken: { at: 10, limits: five(1, 5 * HOUR) },
+      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: 'headroom: 7d pace back to ok, -35%' }],
+    },
+    {
+      name: '[Success] When: the reset report has no context figure ; Should: still say later that the context is back to ok',
+      before: { at: 50, limits: five(90, HOUR) },
+      woken: { at: undefined, limits: five(1, 5 * HOUR) },
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'headroom: context back to ok, 10%' }],
+    },
+    {
+      name: '[Success] When: the reset report has no 5h window ; Should: say no reset line after it',
+      before: { at: 10, limits: five(90, HOUR) },
+      woken: { at: 10, limits: [] },
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: undefined }],
+    },
+    {
+      name: '[Success] When: the reset report gives a context whose action is none ; Should: say no return to ok after it',
+      options: { context_warm_action: 'none' },
+      before: { at: 10, limits: five(90, HOUR) },
+      woken: { at: 50, limits: five(1, 5 * HOUR) },
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: undefined }],
+    },
+    {
+      name: '[Success] When: the reset report gives a context that the margin keeps above ok ; Should: say later that it is back to ok',
+      options: { context_margin: 5 },
+      before: { at: 46, limits: five(90, HOUR) },
+      woken: { at: 42, limits: five(1, 5 * HOUR) },
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'headroom: context back to ok, 10%' }],
+    },
+  ]
+
+  for (const row of reports) {
+    test(row.name, { options: row.options ?? {} }, async ($, on) => {
+      const { say, prompted, clock, live } = await talk($, on)
+
+      await say({ do: 'prompt', ...row.before })
+      live.percent = row.woken.at
+      live.limits = row.woken.limits
+      await clock.advance(HOUR + 60_000)
+
+      expect(prompted).toHaveLength(2)
+
+      const got: (string | undefined)[] = []
+
+      for (const step of row.then) {
+        got.push(await say(step))
+      }
+
+      expect(got).toEqual(row.then.map(step => step.gets))
+    })
+  }
+
+  for (const row of [
+    { name: '[Success] When: the conversation is cleared while a reading is being made ; Should: say nothing about the return to ok', during: 'clear' },
+    { name: '[Success] When: the reset report goes out while a reading is being made ; Should: keep what the report said', during: 'wake' },
+  ] satisfies { name: string; during: 'clear' | 'wake' }[]) {
+    test(row.name, async ($, on) => {
+      let isHeld = false
+      let release = () => {}
+      let seen = { at: 50, limits: five(90, HOUR) }
+      const { say, clock } = await talk($, on, {
+        'session.usage': async () => {
+          const value = { startedAt: NOW, context: { window: 1_000_000, percent: seen.at }, rateLimits: seen.limits }
+
+          if (isHeld) {
+            isHeld = false
+            await new Promise<void>(resolve => {
+              release = resolve
+            })
+          }
+
+          return { value }
+        },
+      })
+
+      await say({ do: 'prompt', ...seen })
+      isHeld = true
+      const sent = say({ do: 'send', ...seen })
+
+      await clock.advance(1)
+      seen = { at: 10, limits: five(1, 5 * HOUR) }
+
+      const ended = row.during === 'clear' ? $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } }) : clock.advance(HOUR + 60_000)
+
+      await (row.during === 'wake' ? ended : clock.advance(1))
+      release()
+      await sent
+      await ended
+
+      expect(await say({ do: 'prompt', ...seen })).toBeUndefined()
+    })
+  }
+
+  for (const row of [
+    { name: '[Success] When: the conversation is cleared while a usage read is held ; Should: resolve the hook and say nothing about the return to ok', reason: 'clear', isQueued: false, isDown: false },
+    { name: '[Success] When: another conversation is resumed while a usage read is held ; Should: resolve the hook and say nothing about the return to ok', reason: 'resume', isQueued: false, isDown: false },
+    { name: '[Success] When: the conversation is cleared while a second reading waits in line ; Should: say nothing about the return to ok', reason: 'clear', isQueued: true, isDown: false },
+    { name: '[Fail] When: the held usage read fails after the conversation is cleared ; Should: say nothing about the return to ok', reason: 'clear', isQueued: false, isDown: true },
+  ] satisfies { name: string; reason: 'clear' | 'resume'; isQueued: boolean; isDown: boolean }[]) {
+    test(row.name, async ($, on) => {
+      let isHeld = false
+      let release = () => {}
+      let at = 10
+      const { say, clock } = await talk($, on, {
+        'session.usage': async () => {
+          const value = { startedAt: NOW, context: { window: 1_000_000, percent: at }, rateLimits: [] }
+
+          if (isHeld) {
+            isHeld = false
+            await new Promise<void>(resolve => {
+              release = resolve
+            })
+
+            if (row.isDown) {
+              return { deny: 'usage down' }
+            }
+          }
+
+          return { value }
+        },
+      })
+
+      await say({ do: 'prompt', at })
+      at = 50
+      await say({ do: 'measure', at })
+      isHeld = true
+      const sent = [say({ do: 'send', at })]
+
+      await clock.advance(1)
+
+      if (row.isQueued) {
+        sent.push(say({ do: 'send', at }))
+        await clock.advance(1)
+      }
+
+      let isEnded = false
+      const ended = $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } }).then(() => {
+        isEnded = true
+      })
+
+      await clock.advance(1)
+
+      expect(isEnded).toBe(true)
+
+      release()
+      await Promise.all(sent)
+      await ended
+      at = 10
+
+      expect(await say({ do: 'prompt', at })).toBeUndefined()
+    })
+  }
+
+  test('[Success] When: the conversation is cleared while the reset report is being sent ; Should: say nothing about the return to ok', async ($, on) => {
+    let release = () => {}
+    const { say, clock, live } = await talk($, on, {
+      'prompt.submit': async (_, e) => {
+        if (e.origin.kind === 'plugin') {
+          await new Promise<void>(resolve => {
+            release = resolve
+          })
+        }
+
+        return { text: e.context?.join('\n') ?? e.text }
+      },
+    })
+
+    await say({ do: 'prompt', at: 50, limits: five(90, HOUR) })
+    await clock.advance(HOUR + 60_000)
+    await $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } })
+    release()
+    await clock.advance(1)
+    live.percent = 10
+    live.limits = []
+
+    expect((await submit($, 'hi')).text).toBe('hi')
+  })
+
+  for (const row of [
+    { name: '[Fail] When: the usage read failed beside a context line ; Should: still say later that it is back to ok', from: { at: 45, limits: [] }, to: { at: 12, limits: [] }, gets: 'headroom: context back to ok, 12%' },
+    { name: '[Fail] When: the usage read failed beside a pace line ; Should: still say later that it is back to ok', from: { at: 10, limits: seven(55) }, to: { at: 10, limits: seven(40) }, gets: 'headroom: 7d pace back to ok, -33%' },
+  ] satisfies { name: string; from: { at: number; limits: SessionRateLimit[] }; to: { at: number; limits: SessionRateLimit[] }; gets: string }[]) {
+    test(row.name, async ($, on) => {
+      let isDown = true
+      let now: { at: number; limits: SessionRateLimit[] } = row.from
+      const { say } = await talk($, on, {
+        'session.usage': () =>
+          isDown ? { deny: 'usage down' } : { value: { startedAt: NOW, context: { window: 1_000_000, percent: now.at }, rateLimits: now.limits } },
+      })
+
+      await say({ do: 'prompt', ...row.from })
+      isDown = false
+      now = row.to
+
+      expect(await say({ do: 'prompt', ...row.to })).toBe(row.gets)
+    })
+  }
+
+  for (const row of [
+    {
+      name: '[Fail] When: the usage read fails beside a line with no context ; Should: still say later that the context is back to ok',
+      before: { at: 45, limits: [] },
+      during: { at: 12, limits: seven(55) },
+      after: { at: 12, limits: seven(55) },
+      gets: 'headroom: context back to ok, 12%\nheadroom: now 7d pace +22% (warm), out in 2d 20h',
+    },
+    {
+      name: '[Fail] When: the usage read fails beside a line with no pace ; Should: still say later that the pace is back to ok',
+      before: { at: 10, limits: seven(55) },
+      during: { at: 45, limits: [] },
+      after: { at: 45, limits: seven(40) },
+      gets: 'headroom: 7d pace back to ok, -33%\nheadroom: now context 45% (warm, hot at 65%)',
+    },
+  ] satisfies { name: string; before: { at: number; limits: SessionRateLimit[] }; during: { at: number; limits: SessionRateLimit[] }; after: { at: number; limits: SessionRateLimit[] }; gets: string }[]) {
+    test(row.name, async ($, on) => {
+      let isDown = false
+      let now: { at: number; limits: SessionRateLimit[] } = row.before
+      const { say } = await talk($, on, {
+        'session.usage': () =>
+          isDown ? { deny: 'usage down' } : { value: { startedAt: NOW, context: { window: 1_000_000, percent: now.at }, rateLimits: now.limits } },
+      })
+
+      await say({ do: 'prompt', ...row.before })
+      isDown = true
+      now = row.during
+      await say({ do: 'prompt', ...row.during })
+      isDown = false
+      now = row.after
+
+      expect(await say({ do: 'prompt', ...row.after })).toBe(row.gets)
+    })
+  }
+
+  test('[Fail] When: the usage read fails at a prompt ; Should: still give the level line and log the failure', async ($, on) => {
+    const { say, logs } = await talk($, on, { 'session.usage': () => ({ deny: 'usage down' }) })
+
+    expect(await say({ do: 'prompt', at: 45 })).toBe(WARM_45)
+    expect(about(logs, ['headroom: the reading for Claude'])).toEqual(['headroom: the reading for Claude could not be made: HooksError: headroom: $.session.usage: usage down'])
+  })
+
+  for (const row of [
+    { name: '[Success] When: the conversation is cleared while lines wait ; Should: drop the context lines and keep the pace line and the usage burst', reason: 'clear' },
+    { name: '[Success] When: another conversation is resumed while lines wait ; Should: drop the context lines and keep the pace line and the usage burst', reason: 'resume' },
+  ] satisfies { name: string; reason: 'clear' | 'resume' }[]) {
+    test(row.name, async ($, on) => {
+      const { say, clock } = await talk($, on)
+      const limits = [...five(25, 4.8 * HOUR), ...seven(55)]
+
+      await say({ do: 'subagent', at: 42, limits: [...five(1, 4.8 * HOUR), ...seven(55)] })
+      await clock.advance(12 * 60_000)
+      await say({ do: 'subagent', at: 57, limits })
+      await $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+
+      expect(await say({ do: 'send', at: 5, limits })).toBe(`${SEVEN_WARM}\n${FIVE_BURST}`)
+      expect(await say({ do: 'tool', at: 5, limits })).toBe(SEVEN_WARM)
+    })
+  }
+
+  for (const row of [
+    {
+      name: '[Success] When: a pace line waits across a resume and the context stands above ok ; Should: give the pace line and the context, then count the 5 points from it',
+      reason: 'resume',
+    },
+    {
+      name: '[Success] When: a pace line waits across a clear and the context stands above ok ; Should: give the pace line and the context, then count the 5 points from it',
+      reason: 'clear',
+    },
+  ] satisfies { name: string; reason: 'clear' | 'resume' }[]) {
+    test(row.name, async ($, on) => {
+      const { say } = await talk($, on)
+      const limits = seven(55)
+
+      await say({ do: 'subagent', at: 57, limits })
+      await $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+
+      const got = [
+        await say({ do: 'prompt', at: 57, limits }),
+        await say({ do: 'tool', at: 60, limits }),
+        await say({ do: 'tool', at: 63, limits }),
+      ]
+
+      expect(got).toEqual([`${SEVEN_WARM}\nheadroom: now context 57% (warm, hot at 65%)`, undefined, 'headroom: now context 63% (warm, hot at 65%)'])
+    })
+  }
+
+  const holdRead = () => {
+    const read = { isHeld: false, release: () => {} }
+    const wait = async (): Promise<void> => {
+      if (read.isHeld) {
+        read.isHeld = false
+        await new Promise<void>(resolve => {
+          read.release = resolve
+        })
+      }
+    }
+
+    return { read, wait }
+  }
+
+  for (const row of [
+    { name: '[Success] When: a measure of the cleared conversation is still queued ; Should: keep its pace line and no context line', reason: 'clear', step: 'subagent' },
+    { name: '[Success] When: a measure of the conversation left by a resume is still queued ; Should: keep its pace line and no context line', reason: 'resume', step: 'measure' },
+  ] satisfies { name: string; reason: 'clear' | 'resume'; step: 'subagent' | 'measure' }[]) {
+    test(row.name, async ($, on) => {
+      const { read, wait } = holdRead()
+      let seen: { percent: number; limits: SessionRateLimit[] } = { percent: 42, limits: [] }
+      const { say, clock } = await talk($, on, {
+        'session.usage': async () => {
+          const value = { startedAt: NOW, context: { window: 1_000_000, percent: seen.percent }, rateLimits: seen.limits }
+
+          await wait()
+
+          return { value }
+        },
+      })
+
+      await say({ do: 'subagent', at: 42 })
+      read.isHeld = true
+      const sent = say({ do: 'send', at: 42 })
+
+      await clock.advance(1)
+      seen = { percent: 57, limits: seven(55) }
+      const queued = say({ do: row.step, at: 57, limits: seven(55) })
+
+      await clock.advance(1)
+      await $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+      read.release()
+      await Promise.all([sent, queued])
+      seen = { percent: 5, limits: seven(55) }
+
+      expect(await say({ do: 'send', at: 5, limits: seven(55) })).toBe(SEVEN_WARM)
+    })
+  }
+
+  test('[Success] When: a tool result of the cleared conversation reads its usage across the clear ; Should: put no context line back', async ($, on) => {
+    const { read, wait } = holdRead()
+    let percent = 57
+    const { say, clock } = await talk($, on, {
+      'session.usage': async () => {
+        const value = { startedAt: NOW, context: { window: 1_000_000, percent }, rateLimits: [] }
+
+        await wait()
+
+        return { value }
+      },
+    })
+
+    read.isHeld = true
+    const ran = say({ do: 'subagent', at: 57 })
+
+    await clock.advance(1)
+    await $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } })
+    read.release()
+    await ran
+    percent = 5
+
+    expect(await say({ do: 'send', at: 5 })).toBeUndefined()
+  })
+
+  test('[Success] When: the conversation is cleared while a prompt is taking its lines ; Should: keep the pace line for the next prompt', async ($, on) => {
+    const { read, wait } = holdRead()
+    let percent = 57
+    const { say, clock } = await talk($, on, {
+      'session.usage': async () => {
+        const value = { startedAt: NOW, context: { window: 1_000_000, percent }, rateLimits: seven(55) }
+
+        await wait()
+
+        return { value }
+      },
+    })
+
+    await say({ do: 'measure', at: 57, limits: seven(55) })
+    read.isHeld = true
+    const sent = say({ do: 'send', at: 57 })
+
+    await clock.advance(1)
+    await $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } })
+    read.release()
+
+    expect(await sent).toBeUndefined()
+
+    percent = 5
+
+    expect(await say({ do: 'send', at: 5 })).toBe(SEVEN_WARM)
+  })
+
+  type DoorStep = (TalkStep & { gets: string | undefined; answer?: 'drop' | 'break' | 'hold' }) | { do: 'settle'; as: 'enter' | 'drop' } | { do: 'clear' } | { do: 'refuse'; calls: string[] }
+
+  const WARM_50_NOW = 'headroom: now context 50% (warm, hot at 65%)'
+  const HOT_66 = 'headroom: context hot 66%: finish the current piece only, then start a fresh session'
+  const CONTEXT_BURST = 'headroom: context burst, up 15% in the last 1 tool call'
+
+  const drops: { name: string; steps: DoorStep[] }[] = [
+    {
+      name: '[Fail] When: a prompt with a level line and a burst is dropped ; Should: give both to the next prompt',
+      steps: [
+        { do: 'subagent', at: 42, gets: undefined },
+        { do: 'subagent', at: 57, gets: undefined },
+        { do: 'send', at: 57, answer: 'drop', gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'send', at: 57, gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt with a level line is dropped ; Should: give the line to the next tool result',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'drop', gets: WARM_50 },
+        { do: 'tool', at: 50, gets: WARM_50 },
+      ],
+    },
+    {
+      name: '[Fail] When: the engine fails on a prompt with a level line ; Should: give the line to the next prompt',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'break', gets: WARM_50 },
+        { do: 'prompt', at: 50, gets: WARM_50 },
+      ],
+    },
+    {
+      name: '[Fail] When: the prompt with the first level line is dropped and the context falls to ok ; Should: say nothing about it',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'drop', gets: WARM_50 },
+        { do: 'prompt', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt with both returns to ok is dropped ; Should: give both to the next prompt',
+      steps: [
+        { do: 'prompt', at: 50, limits: seven(55), gets: `${WARM_50}\n${SEVEN_WARM}` },
+        { do: 'prompt', at: 10, limits: seven(40), answer: 'drop', gets: 'headroom: context back to ok, 10%\nheadroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), gets: 'headroom: context back to ok, 10%\nheadroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt with a reading is dropped ; Should: count the 5 points from the last value that Claude read',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'prompt', at: 49, answer: 'drop', gets: 'headroom: now context 49% (warm, hot at 65%)' },
+        { do: 'tool', at: 50, gets: WARM_50_NOW },
+      ],
+    },
+    {
+      name: '[Fail] When: a newer level line and a burst queue before a prompt is dropped ; Should: give the newer line, then both bursts in order',
+      steps: [
+        { do: 'subagent', at: 30, gets: undefined },
+        { do: 'subagent', at: 45, gets: undefined },
+        { do: 'send', at: 45, answer: 'hold', gets: `${WARM_45}\n${CONTEXT_BURST}` },
+        { do: 'subagent', at: 66, gets: undefined },
+        { do: 'settle', as: 'drop' },
+        { do: 'send', at: 66, gets: `${HOT_66}\n${CONTEXT_BURST}\nheadroom: context burst, up 36% in the last 2 tool calls` },
+      ],
+    },
+    {
+      name: '[Fail] When: the context falls to ok before a prompt with its level line is dropped ; Should: not put the old line back',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'measure', at: 10, gets: undefined },
+        { do: 'settle', as: 'drop' },
+        { do: 'send', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: the conversation is cleared before a prompt is dropped ; Should: put back the pace line alone',
+      steps: [
+        { do: 'prompt', at: 50, limits: seven(55), answer: 'hold', gets: `${WARM_50}\n${SEVEN_WARM}` },
+        { do: 'clear' },
+        { do: 'settle', as: 'drop' },
+        { do: 'send', at: 5, limits: seven(55), gets: SEVEN_WARM },
+      ],
+    },
+    {
+      name: '[Fail] When: the conversation is cleared before a prompt with a return to ok is dropped ; Should: say nothing about the old number',
+      steps: [
+        { do: 'prompt', at: 50, gets: WARM_50 },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'clear' },
+        { do: 'settle', as: 'drop' },
+        { do: 'prompt', at: 5, gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt of the new conversation is told a level before a prompt of the old one is dropped ; Should: still say later that it is back to ok',
+      steps: [
+        { do: 'prompt', at: 45, answer: 'hold', gets: WARM_45 },
+        { do: 'clear' },
+        { do: 'prompt', at: 66, answer: 'hold', gets: HOT_66 },
+        { do: 'settle', as: 'drop' },
+        { do: 'settle', as: 'enter' },
+        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Fail] When: a tool result gives a level before an older prompt is dropped ; Should: still say later that it is back to ok',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'tool', at: 66, gets: HOT_66 },
+        { do: 'settle', as: 'drop' },
+        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Fail] When: two prompts in flight are both dropped ; Should: count neither as read',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'prompt', at: 53, answer: 'hold', gets: 'headroom: now context 53% (warm, hot at 65%)' },
+        { do: 'settle', as: 'drop' },
+        { do: 'settle', as: 'drop' },
+        { do: 'prompt', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the first of two prompts in flight is dropped and the second enters ; Should: still say later that it is back to ok',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50_NOW },
+        { do: 'settle', as: 'drop' },
+        { do: 'settle', as: 'enter' },
+        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Success] When: the context falls to ok while the prompt that gave its level is in flight ; Should: say the return only after the prompt enters',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'tool', at: 10, gets: undefined },
+        { do: 'settle', as: 'enter' },
+        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Success] When: the pace falls to ok while the prompt that gave its level is in flight ; Should: say the return only after the prompt enters',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), answer: 'hold', gets: SEVEN_WARM },
+        { do: 'tool', at: 10, limits: seven(40), gets: undefined },
+        { do: 'settle', as: 'enter' },
+        { do: 'tool', at: 10, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%' },
+      ],
+    },
+    {
+      name: '[Success] When: a tool result comes while a prompt with the return to ok is in flight ; Should: say the return once',
+      steps: [
+        { do: 'prompt', at: 50, gets: WARM_50 },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: undefined },
+        { do: 'settle', as: 'enter' },
+        { do: 'tool', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: a tool result comes while a prompt with the return of the pace is in flight ; Should: say the return once',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'prompt', at: 10, limits: seven(40), answer: 'hold', gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'tool', at: 10, limits: seven(40), gets: undefined },
+        { do: 'settle', as: 'enter' },
+        { do: 'tool', at: 10, limits: seven(40), gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: the context falls to ok while a second reading above ok is in flight ; Should: say the return at once and again after Claude reads the old value',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50_NOW },
+        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'settle', as: 'enter' },
+        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Success] When: both windows fall to ok while a prompt that names the other window is in flight ; Should: say at once, and once, the return of the window that Claude read about',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'prompt', at: 10, limits: [...five(60), ...seven(55)], answer: 'hold', gets: FIVE_HOT },
+        { do: 'tool', at: 10, limits: [...five(20), ...seven(40)], gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 10, limits: [...five(20), ...seven(40)], gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: two prompts in flight are both dropped and the level stands ; Should: give the level line to the next prompt',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'send', at: 50, answer: 'hold', gets: WARM_50_NOW },
+        { do: 'settle', as: 'drop' },
+        { do: 'settle', as: 'drop' },
+        { do: 'send', at: 50, gets: WARM_50 },
+      ],
+    },
+    {
+      name: '[Fail] When: three prompts in flight are all dropped and the level stands ; Should: give both level lines to the next tool result',
+      steps: [
+        { do: 'prompt', at: 50, limits: seven(55), answer: 'hold', gets: `${WARM_50}\n${SEVEN_WARM}` },
+        { do: 'send', at: 50, limits: seven(55), answer: 'hold', gets: `${WARM_50_NOW}, 7d pace +22% (warm), out in 2d 20h` },
+        { do: 'send', at: 50, limits: seven(55), answer: 'hold', gets: `${WARM_50_NOW}, 7d pace +22% (warm), out in 2d 20h` },
+        { do: 'settle', as: 'drop' },
+        { do: 'settle', as: 'drop' },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 50, limits: seven(55), gets: `${WARM_50}\n${SEVEN_WARM}` },
+      ],
+    },
+    {
+      name: '[Success] When: a tool result gives a level while a prompt with the return to ok is in flight ; Should: say no return after Claude reads that prompt last',
+      steps: [
+        { do: 'prompt', at: 50, gets: WARM_50 },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 66, gets: HOT_66 },
+        { do: 'settle', as: 'enter' },
+        { do: 'prompt', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: a tool result gives a level before a prompt with the return to ok is dropped ; Should: count the 5 points from the level',
+      steps: [
+        { do: 'prompt', at: 50, gets: WARM_50 },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 66, gets: HOT_66 },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 70, gets: undefined },
+        { do: 'tool', at: 71, gets: 'headroom: now context 71% (hot, full at 75%)' },
+      ],
+    },
+    {
+      name: '[Fail] When: a tool result names the other window before a prompt with the return of the first is dropped ; Should: say later the return of the window named last',
+      steps: [
+        { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'prompt', at: 10, limits: seven(40), answer: 'hold', gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'tool', at: 10, limits: [...five(60), ...seven(40)], gets: FIVE_HOT },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 10, limits: [...five(40), ...seven(40)], gets: 'headroom: 5h pace back to ok, -33%' },
+      ],
+    },
+    {
+      name: '[Fail] When: a dropped prompt puts back a pace line alone and the context grew 5 points in the turn ; Should: give no reading beside it',
+      steps: [
+        { do: 'prompt', at: 50, limits: seven(55), answer: 'hold', gets: `${WARM_50}\n${SEVEN_WARM}` },
+        { do: 'clear' },
+        { do: 'send', at: 50, limits: seven(55), gets: `${WARM_50_NOW}, 7d pace +22% (warm), out in 2d 20h` },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 55, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'tool', at: 56, limits: seven(55), gets: 'headroom: now context 56% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Fail] When: a tool result says the return to ok before a prompt with an older reading is dropped ; Should: say it once',
+      steps: [
+        { do: 'prompt', at: 45, gets: WARM_45 },
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50_NOW },
+        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 10, gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt with a return to ok is dropped and the queue refuses the write ; Should: give the return to the next prompt',
+      steps: [
+        { do: 'prompt', at: 50, gets: WARM_50 },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'refuse', calls: [] },
+        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt with a return to ok is dropped and the queue refuses the read ; Should: give the return to the next prompt',
+      steps: [
+        { do: 'prompt', at: 50, gets: WARM_50 },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'refuse', calls: ['get pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'refuse', calls: [] },
+        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+      ],
+    },
+    {
+      name: '[Fail] When: a prompt with a level line and a burst is dropped and the queue refuses the write ; Should: give both to the next prompt, once',
+      steps: [
+        { do: 'subagent', at: 42, gets: undefined },
+        { do: 'subagent', at: 57, gets: undefined },
+        { do: 'send', at: 57, answer: 'hold', gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 57, gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'send', at: 57, gets: 'headroom: now context 57% (warm, hot at 65%)' },
+      ],
+    },
+    {
+      name: '[Fail] When: the queue still refuses every write after a drop ; Should: give the line to the next tool result, once',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'tool', at: 50, gets: WARM_50 },
+        { do: 'send', at: 50, gets: WARM_50_NOW },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 50, gets: WARM_50_NOW },
+      ],
+    },
+    {
+      name: '[Fail] When: the queue and the record both refuse the write at a prompt ; Should: send no text and give the line to the next prompt',
+      steps: [
+        { do: 'measure', at: 50, gets: undefined },
+        { do: 'refuse', calls: ['set pending', 'set told'] },
+        { do: 'send', at: 50, gets: undefined },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 50, gets: WARM_50 },
+        { do: 'send', at: 50, gets: WARM_50_NOW },
+      ],
+    },
+    {
+      name: '[Fail] When: the queue refuses the write of a new level ; Should: give the line to the next prompt',
+      steps: [
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'measure', at: 50, gets: undefined },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 50, gets: WARM_50 },
+      ],
+    },
+    {
+      name: '[Fail] When: the conversation is cleared after the queue refused the lines of a dropped prompt ; Should: give the pace line alone',
+      steps: [
+        { do: 'prompt', at: 50, limits: seven(55), answer: 'hold', gets: `${WARM_50}\n${SEVEN_WARM}` },
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'clear' },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 5, limits: seven(55), gets: SEVEN_WARM },
+        { do: 'send', at: 5, gets: undefined },
+      ],
+    },
+    {
+      name: '[Fail] When: the conversation is cleared while the queue and the record refuse every write ; Should: give the pace line alone',
+      steps: [
+        { do: 'measure', at: 50, limits: seven(55), gets: undefined },
+        { do: 'refuse', calls: ['set pending', 'set told'] },
+        { do: 'clear' },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 5, limits: seven(55), gets: SEVEN_WARM },
+      ],
+    },
+    {
+      name: '[Fail] When: the level rises after the queue refused the line of a dropped prompt ; Should: give the newer line alone',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'measure', at: 66, gets: undefined },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 66, gets: HOT_66 },
+      ],
+    },
+    {
+      name: '[Fail] When: the queue refuses the read after it refused the line of a dropped prompt ; Should: keep the line for the next prompt',
+      steps: [
+        { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
+        { do: 'refuse', calls: ['set pending'] },
+        { do: 'settle', as: 'drop' },
+        { do: 'refuse', calls: ['get pending'] },
+        { do: 'measure', at: 51, gets: undefined },
+        { do: 'refuse', calls: [] },
+        { do: 'send', at: 51, gets: WARM_50 },
+      ],
+    },
+  ]
+
+  for (const row of drops) {
+    test(row.name, async ($, on) => {
+      let refused: string[] = []
+      on('state.set', (_, e, next) => (refused.includes(`set ${e.key}`) ? { deny: 'state down' } : next(e)))
+      on('state.get', (_, e, next) => (refused.includes(`get ${e.key}`) ? { deny: 'state down' } : next(e)))
+      const { say, prompted, clock, door } = await talk($, on)
+      const sent: Promise<unknown>[] = []
+      const got: (string | undefined)[] = []
+
+      for (const step of row.steps) {
+        if (step.do === 'clear') {
+          await $.session.end({ reason: 'clear', sessionId: 'one', resume: { id: 'one' } })
+        } else if (step.do === 'refuse') {
+          refused = step.calls
+        } else if (step.do === 'settle') {
+          door.held.shift()?.(step.as)
+          await sent.shift()
+        } else if (step.answer === undefined) {
+          got.push(await say(step))
+        } else {
+          door.answer = step.answer
+          const said = say(step).catch(() => undefined)
+
+          await (step.answer === 'hold' ? clock.advance(1) : said)
+          sent.push(...(step.answer === 'hold' ? [said] : []))
+          got.push(prompted.at(-1))
+          door.answer = 'enter'
+        }
+      }
+
+      expect(got).toEqual(row.steps.flatMap(step => ('gets' in step ? [step.gets] : [])))
+    })
+  }
+
+  test('[Success] When: many prompts enter ; Should: keep the stored record at one size', async ($, on) => {
+    const sizes: number[] = []
+    on('state.set', (_, e, next) => {
+      if (e.key === 'told') {
+        sizes.push(JSON.stringify(e.value).length)
+      }
+
+      return next(e)
+    })
+    const { say } = await talk($, on)
+
+    await say({ do: 'prompt', at: 50 })
+    const first = sizes.at(-1)
+
+    for (let i = 0; i < 5; i += 1) {
+      await say({ do: 'prompt', at: 50 })
+    }
+
+    expect(sizes.length).toBeGreaterThan(6)
+    expect(sizes.at(-1)).toBe(first)
+  })
+
+  test('[Fail] When: the record of one prompt cannot be settled and more prompts enter ; Should: keep the stored record at one size', async ($, on) => {
+    const sizes: number[] = []
+    const store = { isDown: false }
+    on('state.set', (_, e, next) => {
+      if (e.key !== 'told') {
+        return next(e)
+      }
+
+      sizes.push(JSON.stringify(e.value).length)
+
+      return store.isDown ? { deny: 'told down' } : next(e)
+    })
+    const { say, clock, door } = await talk($, on)
+
+    await say({ do: 'prompt', at: 50 })
+    const first = sizes.at(-1)
+
+    door.answer = 'hold'
+    const sent = say({ do: 'send', at: 50 })
+
+    await clock.advance(1)
+    store.isDown = true
+    door.held.shift()?.('enter')
+    await sent
+    store.isDown = false
+    door.answer = 'enter'
+
+    for (let i = 0; i < 5; i += 1) {
+      await say({ do: 'send', at: 50 })
+    }
+
+    expect(sizes.at(-1)).toBe(first)
+  })
+
+  test('[Fail] When: the record of a prompt cannot be settled ; Should: log it and still let the prompt enter', async ($, on) => {
+    let isDown = false
+    on('state.set', (_, e, next) => (isDown && e.key === 'told' ? { deny: 'told down' } : next(e)))
+    const { say, logs, clock, door } = await talk($, on)
+
+    door.answer = 'hold'
+    const sent = say({ do: 'prompt', at: 50 })
+
+    await clock.advance(1)
+    isDown = true
+    door.held.shift()?.('enter')
+
+    expect(await sent).toBe(WARM_50)
+    expect(about(logs, ['headroom: the record of what'])).toEqual([
+      'headroom: the record of what a prompt gave Claude could not be settled: HooksError: headroom: $.state.set: told down',
+    ])
+  })
+
+  for (const row of [
+    {
+      name: '[Fail] When: the record cannot be written as a prompt is dropped ; Should: give the line to the next prompt',
+      moment: 'send',
+      answer: 'drop',
+      failsAt: 2,
+      sent: WARM_50,
+      logged: 'headroom: the record of what a prompt gave Claude could not be settled: HooksError: headroom: $.state.set: told down',
+    },
+    {
+      name: '[Fail] When: the record cannot be written at a prompt ; Should: send no text, log it and give the line to the next prompt',
+      moment: 'send',
+      answer: 'enter',
+      failsAt: 1,
+      sent: undefined,
+      logged: 'headroom: the record of what Claude was told could not be written: HooksError: headroom: $.state.set: told down',
+    },
+    {
+      name: '[Fail] When: the record cannot be written at a tool result ; Should: send no text, log it and give the line to the next prompt',
+      moment: 'tool',
+      answer: 'enter',
+      failsAt: 1,
+      sent: undefined,
+      logged: 'headroom: the record of what Claude was told could not be written: HooksError: headroom: $.state.set: told down',
+    },
+  ] satisfies { name: string; moment: 'send' | 'tool'; answer: 'enter' | 'drop'; failsAt: number; sent: string | undefined; logged: string }[]) {
+    test(row.name, async ($, on) => {
+      let writes: number | null = null
+      on('state.set', (_, e, next) => {
+        if (writes === null || e.key !== 'told') {
+          return next(e)
+        }
+
+        writes += 1
+
+        return writes === row.failsAt ? { deny: 'told down' } : next(e)
+      })
+      const { say, logs, door } = await talk($, on)
+
+      await say({ do: 'measure', at: 50 })
+      writes = 0
+      door.answer = row.answer
+
+      expect(await say({ do: row.moment, at: 50 })).toBe(row.sent)
+      expect(about(logs, ['headroom: the record of what'])).toEqual([row.logged])
+
+      door.answer = 'enter'
+
+      expect(await say({ do: 'send', at: 50 })).toBe(WARM_50)
+    })
+  }
+
+  test('[Fail] When: the queue and the record both refuse the write as a prompt is dropped ; Should: log each failure', async ($, on) => {
+    let isDown = false
+    on('state.set', (_, e, next) => (isDown && (e.key === 'pending' || e.key === 'told') ? { deny: `${e.key} down` } : next(e)))
+    const { say, logs, clock, door } = await talk($, on)
+
+    door.answer = 'hold'
+    const sent = say({ do: 'prompt', at: 50 })
+
+    await clock.advance(1)
+    isDown = true
+    door.held.shift()?.('drop')
+    await sent
+
+    expect(about(logs, ['headroom: the lines that wait', 'headroom: the record of what'])).toEqual([
+      'headroom: the lines that wait for Claude could not be written: HooksError: headroom: $.state.set: pending down',
+      'headroom: the record of what a prompt gave Claude could not be settled: HooksError: headroom: $.state.set: told down',
+    ])
+  })
+
+  test('[Fail] When: the level rises while the queue is refusing the line of a dropped prompt ; Should: give the newer line alone', async ($, on) => {
+    let refuse = () => {}
+    let isHeld = false
+    on('state.set', async (_, e, next) => {
+      if (!isHeld || e.key !== 'pending') {
+        return next(e)
+      }
+
+      isHeld = false
+      await new Promise<void>(resolve => {
+        refuse = resolve
+      })
+
+      return { deny: 'pending down' }
+    })
+    const { say, clock, door } = await talk($, on)
+
+    door.answer = 'hold'
+    const dropped = say({ do: 'prompt', at: 50 })
+
+    await clock.advance(1)
+    isHeld = true
+    door.held.shift()?.('drop')
+    await clock.advance(1)
+    door.answer = 'enter'
+    const measured = say({ do: 'measure', at: 66 })
+
+    await clock.advance(1)
+    refuse()
+    await Promise.all([dropped, measured])
+
+    expect(await say({ do: 'send', at: 66 })).toBe(HOT_66)
+  })
+
+  test('[Success] When: the reset timer fires ; Should: submit a report that enters the running turn', async () => {
+    const kept: Record<string, unknown> = { armedFor: { shape: 'armed-2', value: { resetsAt: resetIn(HOUR), used: 90 } } }
+    const starts: ((engine: EngineInterface, e: object, next: () => Promise<object>) => Promise<unknown>)[] = []
+    let ring = () => {}
+    let sent = (_: { wait?: boolean }) => {}
+    const submitted = new Promise<{ wait?: boolean }>(resolve => {
+      sent = resolve
+    })
+    const engine = {
+      state: {
+        get: async ({ key }: { key: string }) => ({ value: kept[key], version: 0 }),
+        set: async ({ key }: { key: string }, value: unknown) => {
+          kept[key] = value
+
+          return { isSet: true, version: 0 }
+        },
+      },
+      clock: {
+        now: async () => NOW,
+        after: (_: number, fire: () => void) => {
+          ring = fire
+
+          return { cancel: () => {} }
+        },
+        every: () => ({ cancel: () => {} }),
+      },
+      store: { get: async () => undefined },
+      session: { usage: async () => ({ startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] }) },
+      ui: { panes: async () => [], log: () => {} },
+      command: { register: async () => ({ command: 'headroom' }) },
+      tool: { register: async () => ({ tool: STATUS }) },
+      prompt: {
+        submit: async (input: { wait?: boolean }) => {
+          sent(input)
+
+          return { text: '' }
+        },
+      },
+    } as unknown as EngineInterface
+    const collect = ((event: string, ...rest: unknown[]) => {
+      if (event === 'session.start') {
+        starts.push(rest.at(-1) as (typeof starts)[number])
+      }
+
+      return { catch: () => undefined }
+    }) as unknown as On
+
+    register(collect, {})
+    await starts[0]?.(engine, {}, async () => ({}))
+    ring()
+
+    expect((await submitted).wait).toBe(false)
   })
 })

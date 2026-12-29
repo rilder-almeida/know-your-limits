@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { AgentInfo, AgentStatus, ElementConstructor, EngineInterface, Register, SessionPromptCache, SessionUsage, TextProps } from 'claude-code'
 
-import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Reading, Samples, Sections } from '../types'
+import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Pending, Reading, Samples, Sections, Told } from '../types'
 import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestFirst, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
 import { compact, fit, readingsOf, report } from './band'
@@ -15,22 +15,27 @@ import type { Derived, Paths, SessionEntry, Shared } from './state'
 import { status } from './status'
 import { clockAt } from './summary'
 import {
-  atLeast,
+  audible,
   contextHit,
   effective,
   isKind,
   KINDS,
   line,
+  nowLine,
   paceHit,
   sameGate,
   sameLevels,
+  signed,
   windowOf,
 } from './levels'
 
 const NOTHING: Active = { context: null, pace: null }
+const EMPTY: Pending = { change: 0, levels: [], bursts: [] }
+const UNTOLD: Told = { context: null, pace: null }
 
 const levels = atom({ plugin: 'headroom', key: 'levels' } as const, NOTHING, { shape: 'levels-2' })
-const pending = atom({ plugin: 'headroom', key: 'pending' } as const, null)
+const pending = atom({ plugin: 'headroom', key: 'pending' } as const, EMPTY, { shape: 'pending-3' })
+const told = atom({ plugin: 'headroom', key: 'told' } as const, UNTOLD, { shape: 'told-3' })
 const armedFor = atom({ plugin: 'headroom', key: 'armedFor' } as const, null as Armed | null, { shape: 'armed-2' })
 const grant = atom({ plugin: 'headroom', key: 'grant' } as const, 'pending' as Grant, { shape: 'grant-2' })
 const reading = atom({ plugin: 'headroom', key: 'reading' } as const, null as Reading | null)
@@ -59,11 +64,54 @@ const outOf = (hit: Hit, readings: Readings): string | undefined => {
   return out === null ? undefined : duration(out)
 }
 
+const activeOf = (readings: Readings, last: Held, config: Ladders): Active => ({
+  context: contextHit(readings.context.figure?.percent, config.context, last, config.tuning),
+  pace: paceHit(
+    readings.windows.map(one => ({ limit: one.limit, pace: one.pace?.value ?? null })),
+    config.pace,
+    last,
+    config.tuning,
+  ),
+})
+
+const linesOf = (active: Active, readings: Readings): Pending['levels'] =>
+  Object.values(audible(active))
+    .filter((hit): hit is Hit => hit !== null)
+    .map(hit => ({ hit, text: line(hit, outOf(hit, readings)) }))
+
 const loud = (active: Active, readings: Readings): string =>
-  [active.context, active.pace]
-    .filter((hit): hit is Hit => hit !== null && atLeast(hit.level.action, 'alert'))
-    .map(hit => line(hit, outOf(hit, readings)))
+  linesOf(active, readings)
+    .map(one => one.text)
     .join('\n')
+
+const withoutContext = ({ change, levels, bursts }: Pending): Pending => ({
+  change,
+  levels: levels.filter(one => one.hit.ladder !== 'context'),
+  bursts: bursts.filter(one => one.ladder !== 'context'),
+})
+
+let unsaved: Pending | null = null
+let amending: Promise<void> = Promise.resolve()
+
+const amend = ($: EngineInterface, change: (prev: Pending) => Pending): Promise<void> => {
+  amending = amending.then(async () => {
+    let next = unsaved
+
+    try {
+      await update($, pending, prev => {
+        next = change(unsaved ?? prev)
+
+        return next
+      })
+      unsaved = null
+    } catch (error) {
+      unsaved = next
+      $.ui.log(`headroom: the lines that wait for Claude could not be written: ${String(error)}`, { to: 'debug' })
+    }
+  })
+
+  return amending
+}
 
 const SAMPLES_KEY = 'samples'
 const KEPT_KEY = 'burst'
@@ -173,13 +221,27 @@ const wake = async ($: EngineInterface, config: Ladders) => {
     return
   }
 
-  const fresh = report(await liveBandOf($, config, usage))
+  const band = await liveBandOf($, config, usage)
+  const fresh = report(band)
+  const mine = resets
 
-  const submitted = await $.prompt.submit({ text: `headroom: the 5h window reset. Fresh reading:\n${fresh}` })
+  const submitted = await $.prompt.submit({ text: `headroom: the 5h window reset. Fresh reading:\n${fresh}`, wait: false })
 
   if (submitted.drop !== undefined) {
     $.ui.log(`headroom: wake dropped: ${submitted.drop}`, { to: 'debug' })
+
+    return
   }
+
+  const readings = readingsOf(band)
+  const active = activeOf(readings, band.held, config)
+
+  await enqueue(() =>
+    hear($, mine, was => ({
+      ...(was.pace === '5h' ? { pace: null } : {}),
+      ...saidOf(audible(active), backOf(was, active, readings)),
+    })),
+  )
 }
 
 const arm = async ($: EngineInterface, config: Ladders, resetsAt: string, used: number) => {
@@ -239,6 +301,7 @@ const measureNow = async (
   config: Ladders,
   e: Pick<SessionUsage, 'context' | 'rateLimits'>,
   isToolCall: boolean,
+  mine: number,
 ): Promise<View> => {
   const now = await $.clock.now()
   const previous = await read($, held)
@@ -254,7 +317,7 @@ const measureNow = async (
 
   await update($, samples, () => ({ ...keptSamples, ...recorded }))
 
-  const told: string[] = []
+  const bursts: Pending['bursts'] = []
   const lit: Latches = { ...(await read($, latches)) }
 
   e.rateLimits.forEach(limit => {
@@ -270,7 +333,7 @@ const measureNow = async (
     lit[limit.kind] = next
 
     if (tell && rate !== null) {
-      told.push(usageLine(limit.kind, rate, config.tuning))
+      bursts.push({ ladder: 'pace', text: usageLine(limit.kind, rate, config.tuning) })
     }
   })
 
@@ -283,22 +346,14 @@ const measureNow = async (
     lit.context = next
 
     if (tell && rise !== null) {
-      told.push(contextLine(rise, kept.length - 1))
+      bursts.push({ ladder: 'context', text: contextLine(rise, kept.length - 1) })
     }
   }
 
   await update($, latches, () => lit)
 
   const readings = readingsOf({ ...(await bandOf($, config, readingOf(e))), now })
-  const active: Active = {
-    context: contextHit(e.context.percent, config.context, previous, config.tuning),
-    pace: paceHit(
-      readings.windows.map(one => ({ limit: one.limit, pace: one.pace?.value ?? null })),
-      config.pace,
-      previous,
-      config.tuning,
-    ),
-  }
+  const active = activeOf(readings, previous, config)
   const standing: Held = Object.fromEntries([
     ...(active.context === null ? [] : [['context', active.context.level.name]]),
     ...readings.windows.flatMap(one => (one.pace === null || one.pace.level === 'ok' ? [] : [[one.limit.kind, one.pace.level]])),
@@ -344,18 +399,12 @@ const measureNow = async (
     await update($, grant, () => 'pending')
   }
 
-  if (!sameLevels(before, active)) {
-    if (atLeast(effective(active), 'alert')) {
-      const text = loud(active, readings)
-      await update($, pending, () => text)
-    } else if (atLeast(effective(before), 'alert')) {
-      await update($, pending, () => null)
-    }
-  }
+  await amend($, prev => {
+    const queued = { ...prev, bursts: [...prev.bursts, ...bursts] }
+    const next = sameLevels(before, active) ? queued : { ...queued, change: prev.change + 1, levels: linesOf(active, readings) }
 
-  if (told.length > 0) {
-    await update($, pending, text => [...(text === null ? [] : [text]), ...told].join('\n'))
-  }
+    return mine === resets ? next : withoutContext(next)
+  })
 
   const keep = keepOf(await read($, latches), await read($, held))
   const shot = JSON.stringify(keep)
@@ -645,6 +694,7 @@ const measure = (
   config: Ladders,
   e: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'>,
   isToolCall = false,
+  mine = resets,
 ) =>
   enqueue(async () => {
     if (await keepMain($, { cache: cacheFrom(e.promptCache) })) {
@@ -663,7 +713,7 @@ const measure = (
       )
     }
 
-    const view = await measureNow($, config, e, isToolCall)
+    const view = await measureNow($, config, e, isToolCall, mine)
 
     await shareNow($, config, known, e.context, view, false).catch((error: unknown) => {
       $.ui.log(`${NOTE} could not be updated: ${String(error)}`, { to: 'debug' })
@@ -815,16 +865,145 @@ const resumed = async ($: EngineInterface, config: Ladders, to: unknown) => {
   }
 }
 
-const take = async ($: EngineInterface): Promise<string | null> => {
-  let taken: string | null = null
+const take = async ($: EngineInterface): Promise<Pending> => {
+  let taken = EMPTY
 
-  await update($, pending, text => {
-    taken = text
+  await amend($, prev => {
+    taken = prev
 
-    return null
+    return { ...EMPTY, change: prev.change }
   })
 
   return taken
+}
+
+const giveBack = ($: EngineInterface, mine: number, taken: Pending) =>
+  amend($, prev => {
+    const { change, levels, bursts } = mine === resets ? taken : withoutContext(taken)
+
+    return { ...prev, levels: change === prev.change ? [...levels, ...prev.levels] : prev.levels, bursts: [...bursts, ...prev.bursts] }
+  })
+
+const STEP = 5
+
+const backOf = (was: Told, active: Active, readings: Readings): { context: string | null; pace: string | null } => {
+  const { figure } = readings.context
+  const one = readings.windows.find(window => window.label === was.pace)
+  const isYoung = one !== undefined && (one.resetAt !== null || one.warmsUntil !== null)
+
+  return {
+    context: was.context === null || active.context !== null || figure === null ? null : `headroom: context back to ok, ${figure.percent}%`,
+    pace:
+      active.pace !== null || one === undefined
+        ? null
+        : one.pace !== null
+          ? `headroom: ${one.label} pace back to ok, ${signed(one.pace.value)}`
+          : isYoung
+            ? `headroom: ${one.label} window reset, no pace yet`
+            : null,
+  }
+}
+
+const saidOf = (given: Active, back: ReturnType<typeof backOf>): Partial<Told> => ({
+  ...(back.context !== null ? { context: null } : given.context !== null ? { context: given.context.value } : {}),
+  ...(back.pace !== null ? { pace: null } : given.pace?.ladder === 'pace' ? { pace: given.pace.window } : {}),
+})
+
+let resets = 0
+
+const hear = ($: EngineInterface, mine: number, saying: (was: Told) => Partial<Told>) =>
+  update($, told, was => (mine === resets ? { ...was, ...saying(was) } : was))
+
+const NO_RETURNS = { context: null, pace: null } as const
+
+type Moment = 'prompt' | 'tool'
+
+const between = async ($: EngineInterface, config: Ladders, moment: Moment, changed: Active): Promise<{ lines: string[]; said: Partial<Told> }> => {
+  const readings = readingsOf(await liveBandOf($, config, await $.session.usage()))
+  const active = activeOf(readings, await read($, held), config)
+  const was = { ...(await read($, told)), ...saidOf(changed, NO_RETURNS) }
+  const heard = audible(active)
+  const isDue = heard.context !== null && (was.context === null || heard.context.value >= was.context + STEP)
+  const isChange = changed.context !== null || changed.pace !== null
+  const now: Active =
+    moment === 'prompt'
+      ? { context: changed.context === null ? heard.context : null, pace: changed.pace === null ? heard.pace : null }
+      : { context: !isChange && isDue ? heard.context : null, pace: null }
+  const back = backOf(was, active, readings)
+
+  return {
+    lines: [back.context, back.pace, nowLine(now, config.context, now.pace === null ? undefined : outOf(now.pace, readings))].filter(
+      (text): text is string => text !== null && text !== '',
+    ),
+    said: saidOf({ context: changed.context ?? now.context, pace: changed.pace ?? now.pace }, back),
+  }
+}
+
+type Given = { text: string; settle: (hasEntered: boolean) => Promise<void> }
+
+const tell = ($: EngineInterface, config: Ladders, moment: Moment): Promise<Given | null> => {
+  const mine = resets
+
+  return enqueue(async () => {
+    const taken = await take($)
+    const hitOn = (ladder: Hit['ladder']): Hit | null => taken.levels.find(one => one.hit.ladder === ladder)?.hit ?? null
+    const changed: Active = { context: hitOn('context'), pace: hitOn('pace') }
+    const { lines, said } = await between($, config, moment, changed).catch((error: unknown) => {
+      $.ui.log(`headroom: the reading for Claude could not be made: ${String(error)}`, { to: 'debug' })
+
+      return { lines: [], said: saidOf(changed, NO_RETURNS) }
+    })
+
+    if (mine !== resets) {
+      await giveBack($, mine, taken)
+
+      return null
+    }
+
+    const all = [...taken.levels.map(one => one.text), ...lines, ...taken.bursts.map(one => one.text)]
+
+    if (all.length === 0) {
+      return null
+    }
+
+    const returned = { ...(said.context === null ? { context: null } : {}), ...(said.pace === null ? { pace: null } : {}) }
+    let before = UNTOLD
+
+    const isKept = await hear($, mine, was => {
+      before = was
+
+      return moment === 'prompt' ? returned : said
+    }).then(
+      () => true,
+      async (error: unknown) => {
+        $.ui.log(`headroom: the record of what Claude was told could not be written: ${String(error)}`, { to: 'debug' })
+        await giveBack($, mine, taken)
+
+        return false
+      },
+    )
+
+    if (!isKept) {
+      return null
+    }
+
+    return {
+      text: all.join('\n'),
+      settle: async hasEntered => {
+        if (hasEntered) {
+          await hear($, mine, () => said)
+
+          return
+        }
+
+        await giveBack($, mine, taken)
+        await hear($, mine, now => ({
+          ...(said.context === null && now.context === null ? { context: before.context } : {}),
+          ...(said.pace === null && now.pace === null ? { pace: before.pace } : {}),
+        }))
+      },
+    }
+  })
 }
 
 const STATUS_TOOL = 'mcp__headroom__headroom_status'
@@ -1003,7 +1182,11 @@ export const register: Register = (on, options) => {
       await update($, armedFor, () => null)
     }
 
-    if (e.reason !== 'clear' && e.reason !== 'resume') {
+    if (e.reason === 'clear' || e.reason === 'resume') {
+      resets += 1
+      await amend($, withoutContext)
+      await update($, told, () => UNTOLD)
+    } else {
       beating?.cancel()
       beating = null
     }
@@ -1168,31 +1351,48 @@ export const register: Register = (on, options) => {
   })
 
   on('prompt.submit', async ($, e, next) => {
-    const text = await take($)
-
-    if (text === null) {
+    if (e.turnId !== undefined) {
       return next(e)
     }
 
-    return next({ ...e, context: [...(e.context ?? []), text] })
+    const given = await tell($, config, 'prompt')
+
+    if (given === null) {
+      return next(e)
+    }
+
+    let hasEntered = false
+
+    try {
+      const entered = await next({ ...e, context: [...(e.context ?? []), given.text] })
+
+      hasEntered = entered.drop === undefined
+
+      return entered
+    } finally {
+      await given.settle(hasEntered).catch((error: unknown) => {
+        $.ui.log(`headroom: the record of what a prompt gave Claude could not be settled: ${String(error)}`, { to: 'debug' })
+      })
+    }
   })
 
   on('classic.PostToolUse', async ($, e, next) => {
     const ran = await next(e)
+    const mine = resets
 
     await $.session
       .usage()
-      .then(usage => measure($, config, usage, true))
+      .then(usage => measure($, config, usage, true, mine))
       .catch((error: unknown) => {
         $.ui.log(`headroom: the reading after a tool could not be taken: ${String(error)}`, { to: 'debug' })
       })
-    const text = await take($)
+    const given = e.agent_id === undefined ? await tell($, config, 'tool') : null
 
-    if (text === null) {
+    if (given === null) {
       return ran
     }
 
-    return { ...ran, additionalContext: [...(ran.additionalContext ?? []), text] }
+    return { ...ran, additionalContext: [...(ran.additionalContext ?? []), given.text] }
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
