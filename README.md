@@ -563,3 +563,5 @@ task lint   # validate the mod, types included
 task test   # run the tests
 task ci     # both
 ```
+
+GitHub runs `task ci` with the latest Claude Code on each pull request and on each push to `main`. A pull request can merge only when this run passes and its branch is up to date with `main`.
