@@ -648,6 +648,14 @@ describe('HELP', () => {
     expect(HELP('burst-now!', BELLS).map(plain)).toContain('burst-now! burst')
   })
 
+  test('[Success] When: the panel opens the help with configured signs ; Should: draw them', () => {
+    const signed = { ...BOARD, config: ladders({ asks_on_symbol: '+', asks_off_symbol: '-' }) }
+    const help = panelRows({ ...panel(signed, null), sections: { summary: false, help: true } }).help.map(plain)
+
+    expect(help).toContain('+        may ask or block tools')
+    expect(help).toContain('-        asks and blocks nothing')
+  })
+
   test('[Success] When: the help draws the levels ; Should: draw each level name in its color', () => {
     expect(HELP(FIRE, BELLS)[35]).toEqual([
       { text: 'ok', color: 'inactive' },
@@ -932,7 +940,7 @@ describe('glyphs', () => {
     expect([...GLYPHS, FIRE, BELLS.on, BELLS.off].filter(glyph => !text.includes(glyph))).toEqual([])
   })
 
-  test('[Success] When: the help is drawn ; Should: draw no character outside ASCII that is not on the glyph list or the burst symbol', () => {
+  test('[Success] When: the help is drawn ; Should: draw no character outside ASCII that is not on the glyph list, the burst symbol or a bell', () => {
     expect(HELP(FIRE, BELLS).flatMap(row => nonAscii(plain(row))).filter(char => !GLYPHS.includes(char) && char !== FIRE && !Object.values(BELLS).includes(char))).toEqual([])
   })
 })

@@ -28,6 +28,7 @@ import {
   line,
   nowLine,
   paceHit,
+  sameDemand,
   sameGate,
   sameLevels,
   signed,
@@ -316,11 +317,13 @@ const resetOf = (limits: Reading['rateLimits'], kind: Kind): number =>
 const resetsOf = (limits: Reading['rateLimits']): Resets => ({ '5h': resetOf(limits, 'five_hour'), '7d': resetOf(limits, 'seven_day') })
 
 const forgetAnswer = (state: Live): void => {
+  const was = effective(state.active)
+
   state.answered = UNANSWERED
   state.dropped = state.active.context ?? state.dropped
   state.active = { ...state.active, context: null }
   state.epoch += 1
-  state.grant = state.grant === 'blocked' && atLeast(effective(state.active), 'ask') ? 'blocked' : 'pending'
+  state.grant = state.grant === 'blocked' && atLeast(effective(state.active), was) ? 'blocked' : 'pending'
 }
 
 const actionOf = (state: Live) =>
@@ -466,6 +469,21 @@ const measureNow = async (
   state.dropped = mine === resets ? null : said.context
 
   state.resets = resetsOf(e.rateLimits)
+
+  const isContextMoved = !sameGate({ ...before, pace: null }, { ...active, pace: null })
+
+  if (isContextMoved) {
+    state.answered = { ...state.answered, context: null }
+  }
+
+  const due: Grant = effective(active) === 'ask' && isAnswered(active, state.answered, state.resets, config.tuning) ? 'granted' : 'pending'
+  const isGrantMoved = !sameDemand(before, active) || (state.grant !== 'blocked' && state.grant !== due)
+
+  if (isGrantMoved) {
+    state.epoch += 1
+    state.grant = due
+  }
+
   const hot = e.rateLimits.find(limit => limit.kind === 'five_hour')
   const hotReset = hot?.resetsAt === undefined ? NaN : Date.parse(hot.resetsAt)
 
@@ -496,16 +514,11 @@ const measureNow = async (
   await update($, levels, () => state.active)
   await update($, dropped, () => state.dropped)
 
-  if (!sameGate({ ...before, pace: null }, { ...active, pace: null })) {
-    state.answered = { ...state.answered, context: null }
+  if (isContextMoved) {
     await update($, answered, () => state.answered)
   }
 
-  const due: Grant = effective(active) === 'ask' && isAnswered(active, state.answered, state.resets, config.tuning) ? 'granted' : 'pending'
-
-  if (!sameGate(before, active) || (state.grant !== 'blocked' && state.grant !== due)) {
-    state.epoch += 1
-    state.grant = due
+  if (isGrantMoved) {
     await update($, grant, () => state.grant)
   }
 
@@ -1520,6 +1533,7 @@ export const register: Register = (on, options) => {
 
     for (;;) {
       const readings = readingsOf(await bandOf($, config, await read($, reading)))
+      const asked = state.epoch
       const action = actionOf(state)
       const reason = loud(state.active, readings)
 
@@ -1533,15 +1547,19 @@ export const register: Register = (on, options) => {
         return next(e)
       }
 
+      const isSeen = (await $.session.surfaces()).length > 0
+
+      if (state.epoch !== asked) {
+        continue
+      }
+
       if (state.grant === 'blocked') {
         return { deny: reason }
       }
 
-      if ((await $.session.surfaces()).length === 0) {
+      if (!isSeen) {
         return action === 'block' ? { deny: reason } : next(e)
       }
-
-      const asked = state.epoch
 
       if (action === 'ask' && state.grant === 'granted') {
         return next(e)
@@ -1622,7 +1640,7 @@ export const register: Register = (on, options) => {
       }
     }
 
-    $.ui.log('know-your-limits: its guard failed with no ask or block level active, so the call runs', {
+    $.ui.log('know-your-limits: its guard failed and nothing blocks now, so the call runs', {
       to: 'debug',
     })
 

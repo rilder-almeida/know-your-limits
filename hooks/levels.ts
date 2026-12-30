@@ -189,6 +189,13 @@ const gating = (hit: Hit | null): LevelName | undefined =>
 export const sameGate = (a: Active, b: Active): boolean =>
   gating(a.context) === gating(b.context) && gating(a.pace) === gating(b.pace)
 
+const blocks = (active: Active): string[] =>
+  [active.context, active.pace].flatMap(hit => (hit?.level.action === 'block' ? [`${hit.ladder} ${hit.level.name}`] : []))
+
+/** Whether an answer to the first reading still holds at the second: a block that stays with no new level that blocks, else the same levels that ask or block. */
+export const sameDemand = (before: Active, after: Active): boolean =>
+  effective(before) === 'block' && effective(after) === 'block' ? blocks(after).every(one => blocks(before).includes(one)) : sameGate(before, after)
+
 /** The reset time of each window, in milliseconds, by its label; `NaN` without one. */
 export type Resets = Record<'5h' | '7d', number>
 

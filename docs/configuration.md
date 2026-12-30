@@ -9,7 +9,7 @@ Each level has two fields:
 
 The thresholds of one number must go up from level to level. If they do not, know-your-limits does not load and names the fields.
 
-The other fields tune the bursts, the margins, the reset timer and the subagent note.
+The other fields tune the bursts, the margins, the reset timer, the signs on the row and the subagent note.
 
 ## The keys
 
@@ -70,7 +70,7 @@ The `fresh` row divides by the window that `/context` measures against. With aut
 
 ## Fonts
 
-The row and the panel are drawn for the FiraCode Nerd Font. The default burst symbol `󰈸` is the fire icon of the Nerd Fonts (`nf-md-fire`, U+F0238). Your terminal must use a Nerd Font to show it. With another font, it shows as an empty box.
+The row and the panel are drawn for the FiraCode Nerd Font. Three default signs are icons of the Nerd Fonts: the burst symbol `󰈸` (`nf-md-fire`, U+F0238), and the asks button, `󰂚` (`nf-md-bell`, U+F009A) or `󰂛` (`nf-md-bell_off`, U+F009B). Your terminal must use a Nerd Font to show them. With another font, each one shows as an empty box.
 
 To install FiraCode Nerd Font:
 

@@ -96,7 +96,7 @@ Each window bar shows the share used in the level color, then in gray how far th
 
 The `subagents` card lists the three newest idle implementers, with their context, `began` and the cheaper choice. See [Subagents](#subagents).
 
-Press `s` to show the [summary](#the-summary-line), `h` to show the help, `a` to [turn asks off](#turn-asks-off) or on, and Escape to close the panel. know-your-limits keeps both sections open or closed across sessions. When you open the panel with `[details]`, Claude Code does not give the panel the keyboard: click inside the panel to use `s`, `h`, `a` and Escape, or click `s: ▸ summary` and `h: ▸ help`.
+Press `s` to show the [summary](#the-summary-line), `h` to show the help, `a` to [turn asks off](#turn-asks-off) or on, and Escape to close the panel. know-your-limits keeps both sections open or closed across sessions. When you open the panel with `[details]`, Claude Code does not give the panel the keyboard: click inside the panel to use `s`, `h`, `a` and Escape, or click `s: ▸ summary`, `h: ▸ help` and `a: asks on`.
 
 ### The summary line
 
@@ -160,7 +160,7 @@ Block tools until this level changes?
 ```
 
 - If you select `Continue`, the tool runs, and later tool calls run without a question.
-- If you select `Block`, know-your-limits blocks tools as the `block` action does.
+- If you select `Block`, know-your-limits refuses this call and the next ones with no other question.
 - If you select `Continue, and turn asks off`, the tool runs, and know-your-limits [asks and blocks nothing](#turn-asks-off) until you turn asks on.
 - If you type another answer, the tool does not run, and Claude gets your text. The next tool call asks again.
 - If you close the question with no answer, the tool runs, and the next tool call asks again.
@@ -181,7 +181,7 @@ Tools are blocked until this level changes.
 [Keep blocked]  [Turn asks off]
 ```
 
-- If you select `Keep blocked`, or close the question, know-your-limits refuses this call and the next ones with no other question.
+- If you select `Keep blocked`, or close the question, know-your-limits refuses this call and the next ones. It asks again only when this level ended and came back, or when another level starts to block.
 - If you select `Turn asks off`, the tool runs, and know-your-limits [asks and blocks nothing](#turn-asks-off) until you turn asks on.
 - If you type another answer, the tool does not run, and Claude gets your text. The next tool call asks again.
 
@@ -199,7 +199,7 @@ Click `󰂚` on the row, press `a` in the panel, or select the answer in a quest
 
 - It holds in all your sessions, the open ones and `claude -p` too, and after a restart. Only you turn asks on again, with the same button.
 - The row, the colors, the lines to Claude and the status tool do not change. So Claude can still decide to stop.
-- It ends a `Block` answer. If the level still asks when you turn asks on, the next tool call asks again. Your `Continue` answers stay.
+- It ends a `Block` answer. In another open session, that happens at its next tool call while asks are off. If the level still asks when you turn asks on, the next tool call asks again. Your `Continue` answers stay.
 - In another open session, the bell changes at its next reading. The rule holds at once.
 - If know-your-limits cannot read your choice, it asks and blocks as usual.
 
