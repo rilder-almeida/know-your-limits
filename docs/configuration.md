@@ -40,6 +40,8 @@ The other fields tune the bursts, the margins, the reset timer and the subagent 
 | `burst_context_points` | 10 | At least 1 | The rise that lights the context burst. |
 | `burst_context_release_points` | 5 | At least 0, not above `burst_context_points` | Below which rise the context burst starts to go out. |
 | `burst_symbol` | `󰈸` | Any text. A blank value gives the default. | The burst symbol. See [Fonts](#fonts). |
+| `asks_on_symbol` | `󰂚` | Any text. A blank value gives the default. | The asks button while know-your-limits may ask or block. See [Fonts](#fonts). |
+| `asks_off_symbol` | `󰂛` | Any text. A blank value gives the default. | The asks button while asks are off. See [Turn asks off](how-it-works.md#turn-asks-off). |
 | `wake_at` | 0 | 0 to 100 | The percent of the 5-hour window that sets the [reset timer](how-it-works.md#the-reset-timer). 0 turns the timer off. |
 | `wake_delay_seconds` | 60 | At least 0 | How long after the 5-hour reset the reset timer wakes the session. |
 | `pace_warmup_percent` | 10 | At least 0, below 100 | The start of a window, in percent, with no pace. |
@@ -81,9 +83,9 @@ Then set `FiraCode Nerd Font` as the font of your terminal.
 To test the font, paste this line in the terminal. A sign that shows as a box needs another font.
 
 ```
-●○ ▲▼ ⧗ ⟲ ↵ ▰▱ ◆ ▸▾ 󰈸
+●○ ▲▼ ⧗ ⟲ ↵ ▰▱ ◆ ▸▾ 󰈸 󰂚 󰂛
 ```
 
 The FiraCode Nerd Font does not have the signs `▰▱`, `⧗`, `↵`, `▸` and `▾`. Most terminals take them from another installed font.
 
-If you want no Nerd Font, set `burst_symbol` to `*`.
+If you want no Nerd Font, set `burst_symbol` to `*`, `asks_on_symbol` to `+` and `asks_off_symbol` to `-`.

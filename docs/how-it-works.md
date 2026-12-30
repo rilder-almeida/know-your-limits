@@ -7,27 +7,28 @@ Context fill is the part of the context window that the conversation uses. When 
 ## The row
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       [details]
-↑        ↑  ↑      ↑                             ↑
-1        2  3      4                             5
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       󰂚 [details]
+↑        ↑  ↑      ↑                             ↑ ↑
+1        2  3      4                             5 6
 ```
 
 1. Context level: one dot per level (`ok`, `warm`, `hot`, `full`). The filled dots show the level that the context fill reached.
 2. The rate-limit window: `5h` for 5 hours, `7d` for 7 days.
 3. Pace: `▲` faster than an even spread until the reset, `▼` slower.
 4. Run-out time: how long until this window runs out at the current speed. A window with a pace and no `⧗` lasts until its reset.
-5. The button `[details]` that opens the [detail panel](#the-panel). While the panel is open, it reads `[close]` and closes it. The button takes the color of the worst level among the context and the windows.
+5. The asks button. `󰂚` in gray: know-your-limits may ask or block. `󰂛` in yellow: it asks and blocks nothing. A click changes it, see [Turn asks off](#turn-asks-off).
+6. The button `[details]` that opens the [detail panel](#the-panel). While the panel is open, it reads `[close]` and closes it. The button takes the color of the worst level among the context and the windows.
 
 While a burst is on (a sudden spike in spend or in context fill, see [Bursts](#bursts)), the row ends with the burst symbol `󰈸`:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   󰈸   [details]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   󰈸   󰂚 [details]
 ```
 
 While a subagent that edited files waits with a warm cache, the row shows `⟲` and the time that its cache stays warm, before the burst symbol:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   ⟲ <4m   [details]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   ⟲ <4m   󰂚 [details]
 ```
 
 `⟲ <4m` means that the cache of the newest idle subagent goes cold in less than 4 minutes. In gray, a resume of that subagent costs less than a fresh agent. In yellow, with a `!` (`⟲ <4m!`), the subagent grew past the context where it began to edit, so resume it before its cache goes cold or start a fresh agent. A `+2` after it counts the other idle subagents whose cache is still warm. See [Subagents](#subagents).
@@ -35,7 +36,7 @@ While a subagent that edited files waits with a warm cache, the row shows `⟲` 
 While the session waits for you, the row shows `↵` and the time that the prompt cache of the main conversation stays warm:
 
 ```
-●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   ↵ <38m   [details]
+●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h   ↵ <38m   󰂚 [details]
 ```
 
 A message that you send after that time writes the whole context to the cache again, which costs more. `↵` is always gray. It hides while a turn or a background agent runs.
@@ -76,7 +77,7 @@ fresh     starts at 6% (60k)       ⟲ impl-p2  cold
 cache     warm <38m (1h)             260k · began 165k · fresh
 if cold   rewrites 520k
 
-s: ▸ summary   h: ▸ help
+s: ▸ summary   h: ▸ help   a: asks on
 ```
 
 Each window bar shows the share used in the level color, then in gray how far the current pace goes by the reset (red past 100%), then the part left. `◆` marks the share of the window's time that is gone.
@@ -95,7 +96,7 @@ Each window bar shows the share used in the level color, then in gray how far th
 
 The `subagents` card lists the three newest idle implementers, with their context, `began` and the cheaper choice. See [Subagents](#subagents).
 
-Press `s` to show the [summary](#the-summary-line), `h` to show the help, and Escape to close the panel. know-your-limits keeps both sections open or closed across sessions. When you open the panel with `[details]`, Claude Code does not give the panel the keyboard: click inside the panel to use `s`, `h` and Escape, or click `s: ▸ summary` and `h: ▸ help`.
+Press `s` to show the [summary](#the-summary-line), `h` to show the help, `a` to [turn asks off](#turn-asks-off) or on, and Escape to close the panel. know-your-limits keeps both sections open or closed across sessions. When you open the panel with `[details]`, Claude Code does not give the panel the keyboard: click inside the panel to use `s`, `h`, `a` and Escape, or click `s: ▸ summary` and `h: ▸ help`.
 
 ### The summary line
 
@@ -120,9 +121,9 @@ Each number has three levels above `ok`. Each level has a threshold and an actio
 | `none` | The row only. | Nothing. | Always. |
 | `alert` | The row only. | One line about the level, then short readings. | The level changes. |
 | `ask` | A question before the next tool call. | The level line and short readings, then the tool result, or a refusal after a `Block` answer or a typed answer. | The level changes. After `Continue` at a pace level, see [`ask`](#ask). |
-| `block` | The row only. | The level line and short readings, then a refusal for every tool call but `know_your_limits_status`. | The level changes. |
+| `block` | One question when it starts to refuse. | The level line and short readings, then a refusal for every tool call but `know_your_limits_status`. | The level changes. |
 
-If two levels are active, the most severe action counts. No level uses `block` by default.
+While [asks are off](#turn-asks-off), `ask` and `block` act as `alert`. If two levels are active, the most severe action counts. No level uses `block` by default.
 
 ### `alert`
 
@@ -155,29 +156,52 @@ The context fill reaches 76%. Claude tries to run a tool. Before the tool runs, 
 ```
 know-your-limits: context full 76%: stop now and start a fresh session
 Block tools until this level changes?
-[Continue]  [Block]
+[Continue]  [Block]  [Continue, and turn asks off]
 ```
 
 - If you select `Continue`, the tool runs, and later tool calls run without a question.
 - If you select `Block`, know-your-limits blocks tools as the `block` action does.
+- If you select `Continue, and turn asks off`, the tool runs, and know-your-limits [asks and blocks nothing](#turn-asks-off) until you turn asks on.
 - If you type another answer, the tool does not run, and Claude gets your text. The next tool call asks again.
 - If you close the question with no answer, the tool runs, and the next tool call asks again.
 
 For the context, your `Continue` holds until a context level with `ask` or `block` changes, for example after `/compact`. After that, the next tool call asks again if a level with `ask` is active. For the pace, after you select `Continue`, the same level or a lower level of that window asks nothing. A higher level, the other window, or a reset of the window asks again. The answer belongs to the conversation, so the question can come again after `/clear` or `/resume`.
 
-A `Block` answer holds until a level with `ask` or `block` changes. After that, the next tool call asks again if a level with `ask` is active, unless an earlier `Continue` already covers it.
+A `Block` answer holds until a level with `ask` or `block` changes, or until you turn asks off. After that, the next tool call asks again if a level with `ask` is active, unless an earlier `Continue` already covers it. A `Block` on the pace also holds after `/clear` and `/resume`, because the pace belongs to your account.
 
 If Claude runs several tools at the same time, you get one question for all of them. In a session with nobody to ask, such as `claude -p`, `ask` acts as `alert`.
 
 ### `block`
 
-You set `pace_over_action` to `block`, and the 5-hour pace goes above +100%. Claude tries to run a tool. know-your-limits refuses it with no question, and Claude gets the level line as the result:
+You set `pace_over_action` to `block`, and the 5-hour pace goes above +100%. Claude tries to run a tool. know-your-limits asks you once:
+
+```
+know-your-limits: 5h pace over +104%, out in 20m: start nothing new, finish the current step, then pause
+Tools are blocked until this level changes.
+[Keep blocked]  [Turn asks off]
+```
+
+- If you select `Keep blocked`, or close the question, know-your-limits refuses this call and the next ones with no other question.
+- If you select `Turn asks off`, the tool runs, and know-your-limits [asks and blocks nothing](#turn-asks-off) until you turn asks on.
+- If you type another answer, the tool does not run, and Claude gets your text. The next tool call asks again.
+
+At each refusal, Claude gets the level line as the result:
 
 ```
 know-your-limits: 5h pace over +104%, out in 20m: start nothing new, finish the current step, then pause
 ```
 
-Claude can still answer in text and call [`know_your_limits_status`](#the-status-tool), but it cannot read, edit or run commands. When the level goes down, tools run again.
+Claude can still answer in text and call [`know_your_limits_status`](#the-status-tool), but it cannot read, edit or run commands. When the level goes down, tools run again. In a session with nobody to ask, such as `claude -p`, `block` refuses with no question.
+
+### Turn asks off
+
+Click `󰂚` on the row, press `a` in the panel, or select the answer in a question. From then on, know-your-limits asks and blocks nothing, also at a level with `block`. The bell turns to `󰂛`, in yellow.
+
+- It holds in all your sessions, the open ones and `claude -p` too, and after a restart. Only you turn asks on again, with the same button.
+- The row, the colors, the lines to Claude and the status tool do not change. So Claude can still decide to stop.
+- It ends a `Block` answer. If the level still asks when you turn asks on, the next tool call asks again. Your `Continue` answers stay.
+- In another open session, the bell changes at its next reading. The rule holds at once.
+- If know-your-limits cannot read your choice, it asks and blocks as usual.
 
 ### Limits of `ask` and `block`
 
