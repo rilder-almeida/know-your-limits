@@ -55,7 +55,7 @@ When a window reset and no reading came after the reset, the row shows `5h --`. 
 
 ## The panel
 
-Select `[details]` at the end of the row, or run `/know-your-limits`, to open the panel. In the fullscreen layout it opens beside the conversation, at most 45% of the terminal's width. Otherwise it opens above the prompt. Escape or `[close]` closes it. know-your-limits never opens it on its own.
+Select `[details]` at the end of the row, or run `/know-your-limits`, to open the panel. In the fullscreen layout it opens beside the conversation, 40 columns wide, or as wide as you last dragged it. Otherwise it opens above the prompt. Escape or `[close]` closes it. know-your-limits never opens it on its own.
 
 Beside the conversation, the cards stand one under the other. Above the prompt, when the panel is at least 65 columns wide, the cards sit in pairs, as in this example:
 
