@@ -2,6 +2,12 @@
 
 **Claude Code that knows its own limits.**
 
+[![CI](https://github.com/rilder-almeida/know-your-limits/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rilder-almeida/know-your-limits/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Frilder-almeida%2Fknow-your-limits%2Fbadges%2Ftests.json)](https://github.com/rilder-almeida/know-your-limits/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rilder-almeida/know-your-limits)](https://github.com/rilder-almeida/know-your-limits/releases)
+[![License: MIT](https://img.shields.io/github/license/rilder-almeida/know-your-limits)](LICENSE)
+[![Claude Code mod](https://img.shields.io/badge/Claude_Code-mod-d97757)](https://code.claude.com/docs/en/plugins/mods/overview)
+
 ![The know-your-limits row above the Claude Code prompt: context at warm, 5h pace 23% too fast, 7d pace on the safe side.](assets/band.png)
 
 Claude spends your rate limits without ever seeing them. know-your-limits puts the numbers in front of both of you, live, so nobody hits the wall by surprise.
