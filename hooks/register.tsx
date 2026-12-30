@@ -366,13 +366,17 @@ const isAsksOff = async ($: EngineInterface): Promise<boolean> => {
   return isOff
 }
 
+let isAnswerUnsaved = false
+
 const endBlock = async ($: EngineInterface): Promise<void> => {
   if (live?.grant !== 'blocked') {
     return
   }
 
   live.grant = 'pending'
+  live.epoch += 1
   await update($, grant, () => 'pending' as const).catch((error: unknown) => {
+    isAnswerUnsaved = true
     $.ui.log(`know-your-limits: the end of the block could not be kept: ${String(error)}`, { to: 'debug' })
   })
 }
@@ -484,6 +488,10 @@ const measureNow = async (
     state.grant = due
   }
 
+  const isLate = isAnswerUnsaved
+
+  isAnswerUnsaved ||= isContextMoved || isGrantMoved
+
   const hot = e.rateLimits.find(limit => limit.kind === 'five_hour')
   const hotReset = hot?.resetsAt === undefined ? NaN : Date.parse(hot.resetsAt)
 
@@ -514,13 +522,15 @@ const measureNow = async (
   await update($, levels, () => state.active)
   await update($, dropped, () => state.dropped)
 
-  if (isContextMoved) {
+  if (isContextMoved || isLate) {
     await update($, answered, () => state.answered)
   }
 
-  if (isGrantMoved) {
+  if (isGrantMoved || isLate) {
     await update($, grant, () => state.grant)
   }
+
+  isAnswerUnsaved = false
 
   await amend($, prev => {
     const queued = { ...prev, bursts: [...prev.bursts, ...bursts] }

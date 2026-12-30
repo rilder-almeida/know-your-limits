@@ -181,7 +181,7 @@ Tools are blocked until this level changes.
 [Keep blocked]  [Turn asks off]
 ```
 
-- If you select `Keep blocked`, or close the question, know-your-limits refuses this call and the next ones. It asks again only when this level ended and came back, or when another level starts to block.
+- If you select `Keep blocked`, or close the question, know-your-limits refuses this call and the next ones. It asks again when this level ended and came back, when another level starts to block, or after you turned asks off and on.
 - If you select `Turn asks off`, the tool runs, and know-your-limits [asks and blocks nothing](#turn-asks-off) until you turn asks on.
 - If you type another answer, the tool does not run, and Claude gets your text. The next tool call asks again.
 

@@ -1693,6 +1693,73 @@ describe('asks off', () => {
     expect(asked).toHaveLength(1)
   })
 
+  test('[Success] When: the bell is pressed after a Block while a call reads the surfaces ; Should: run the call with no question', async ($, on) => {
+    const door = deferred()
+    const held = { now: false }
+    const { asked, ran, measure, call, clock } = await gate($, on, ['Block'], ['terminal'], {
+      'session.surfaces': async () => {
+        if (held.now) {
+          held.now = false
+          await door.promise
+        }
+
+        return { value: ['terminal'] }
+      },
+    })
+
+    await measure(80)
+    await call('a')
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    held.now = true
+    const waiting = call('b')
+    await clock.advance(1)
+    await band.press({ key: 'asks' })
+    door.resolve('read')
+    await waiting
+    await band.unmount()
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['b'])
+  })
+
+  const unsaved: { name: string; key: string; turnOff: boolean }[] = [
+    { name: '[Fail] When: the reading that ends a Block cannot store its figures ; Should: store the end at the next reading', key: 'reading', turnOff: false },
+    { name: '[Fail] When: the reading that ends a Block cannot store the levels ; Should: store the end at the next reading', key: 'levels', turnOff: false },
+    { name: '[Fail] When: the end of a Block cannot be stored as asks go off ; Should: store it at the next reading', key: 'grant', turnOff: true },
+  ]
+
+  for (const row of unsaved) {
+    test(row.name, async ($, on) => {
+      const refuse = { key: '' }
+      const kept: Record<string, unknown> = {}
+      on('state.set', (_, e, next) => {
+        if (e.key === refuse.key) {
+          return { deny: 'disk busy' }
+        }
+
+        kept[e.key] = e.value
+
+        return next(e)
+      })
+      const { measure, call, store } = await gate($, on, ['Block'])
+      const read = (percent: number) => measure(percent).then(() => undefined, () => undefined)
+
+      await measure(80)
+      await call('a')
+      store.asksOff = row.turnOff
+      refuse.key = row.key
+      await call('b')
+      await read(row.turnOff ? 80 : 50)
+      refuse.key = ''
+      await read(row.turnOff ? 80 : 50)
+
+      expect([kept.grant, kept.answered]).toEqual([
+        { shape: 'grant-2', value: 'pending' },
+        { shape: 'answered-1', value: { context: null, pace: {} } },
+      ])
+    })
+  }
+
   test('[Success] When: the bell ends a Block ; Should: store the end for a mod loaded again', async ($, on) => {
     const kept: Record<string, unknown> = {}
     on('state.set', (_, e, next) => {
