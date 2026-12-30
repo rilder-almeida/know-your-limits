@@ -64,7 +64,7 @@ export type Reading = {
 /** A window that ended: when it was due to reset and the last use seen. */
 export type HistoryEntry = { resetsAt: string; final: number }
 
-/** Whether the person answered the current ask: not yet, continue, or block. */
+/** What holds for the current level: no answer yet, go on, or refuse. A person refuses with `Block` or `Keep blocked`, or by closing the question of a level that blocks. */
 export type Grant = 'pending' | 'granted' | 'blocked'
 
 /** What the person let go on with: the context level while it lasts, and the highest pace level of each window until its reset, in milliseconds. */
@@ -105,6 +105,7 @@ declare module 'claude-code' {
       history: Shaped<Partial<Record<string, HistoryEntry[]>> | null>
       pane: boolean
       sections: Sections
+      asksOff: boolean
       samples: Samples
       trail: number[]
       latches: Latches

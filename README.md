@@ -2,6 +2,12 @@
 
 **Claude Code that knows its own limits.**
 
+[![CI](https://github.com/rilder-almeida/know-your-limits/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rilder-almeida/know-your-limits/actions/workflows/ci.yml)
+[![Tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Frilder-almeida%2Fknow-your-limits%2Fbadges%2Ftests.json)](https://github.com/rilder-almeida/know-your-limits/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/rilder-almeida/know-your-limits)](https://github.com/rilder-almeida/know-your-limits/releases)
+[![License: MIT](https://img.shields.io/github/license/rilder-almeida/know-your-limits)](LICENSE)
+[![Claude Code mod](https://img.shields.io/badge/Claude_Code-mod-d97757)](https://code.claude.com/docs/en/plugins/mods/overview)
+
 ![The know-your-limits row above the Claude Code prompt: context at warm, 5h pace 23% too fast, 7d pace on the safe side.](assets/band.png)
 
 Claude spends your rate limits without ever seeing them. know-your-limits puts the numbers in front of both of you, live, so nobody hits the wall by surprise.
@@ -22,7 +28,7 @@ Claude spends your rate limits without ever seeing them. know-your-limits puts t
 
 Start a new session, and the row is there. Nothing to configure.
 
-The row and the panel are drawn for the FiraCode Nerd Font. Install it ([FiraCode.zip](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.zip), or `brew install --cask font-fira-code-nerd-font` on macOS and Linux) and select it in your terminal. Without a Nerd Font, the burst symbol `󰈸` shows as an empty box. [Fonts](docs/configuration.md#fonts) gives the steps for each system.
+The row and the panel are drawn for the FiraCode Nerd Font. Install it ([FiraCode.zip](https://github.com/ryanoasis/nerd-fonts/releases/latest/download/FiraCode.zip), or `brew install --cask font-fira-code-nerd-font` on macOS and Linux) and select it in your terminal. Without a Nerd Font, the burst symbol `󰈸` and the bells show as empty boxes. [Fonts](docs/configuration.md#fonts) gives the steps for each system.
 
 ## Your limits in one line
 
@@ -31,6 +37,7 @@ The row and the panel are drawn for the FiraCode Nerd Font. Install it ([FiraCod
 - `●○○○` is your context: one dot per level, from `ok` to `full`.
 - `5h ▼32%` is your pace, not how much you used. `▼` means you have room to spare. `▲` means you spend too fast to last until the reset.
 - `↵ <39m` is how long your prompt cache stays warm while the session waits for you. Answer in time, and you do not pay to write the whole conversation again.
+- `󰂚` is the off switch: one click, and nothing stops you until you turn it on again.
 - `[details]` opens the panel, and takes the color of your worst level.
 
 Gray means all good. When something changes, more signs join in: `⧗` for when a window runs out, `!` to `!!!` for the level, `󰈸` for a sudden spike, and `⟲` for a subagent that waits. [Every sign on the row](docs/how-it-works.md#the-row)
@@ -79,9 +86,11 @@ Select `[details]` or run `/know-your-limits`. You get where each window will st
 
 `alert` tells Claude and leaves you alone. `ask` stops before the next tool call and lets you decide:
 
-![The know-your-limits question before a tool call: context full 76%, with the answers Continue and Block.](assets/ask.png)
+![The know-your-limits question before a tool call: context full 76%, with the answers Continue, Block, and Continue, and turn asks off.](assets/ask.png)
 
-Say `Continue`, and it does not nag: the pace question comes back only if things get worse, in a new rate-limit window, or in a new conversation. Want a hard stop? Set a level to `block`, and Claude cannot read, edit or run anything in the main session until the level drops. Want silence? Set it to `none`.
+Say `Continue`, and it does not nag: the pace question comes back only if things get worse, in a new rate-limit window, or in a new conversation. Want a hard stop? Set a level to `block`, and Claude cannot read, edit or run anything in the main session until the level drops. Want silence at one level? Set it to `none`.
+
+In the middle of something that must not stop? Click `󰂚` on the row, or pick `Continue, and turn asks off` in the question. The bell turns to a yellow `󰂛`, and know-your-limits asks and blocks nothing, in all your sessions, until you click it again. The row and the lines to Claude go on as before.
 
 Every level, threshold and action is yours to change in `/config`. [All the settings](docs/configuration.md)
 

@@ -13,6 +13,7 @@ import {
   paceHit,
   paceOf,
   rangeOf,
+  sameDemand,
   sameGate,
   sameLevels,
   settle,
@@ -255,6 +256,25 @@ describe('sameLevels', () => {
       expect(sameLevels(a, b)).toBe(expected)
     })
   }
+})
+
+describe('sameDemand', () => {
+  const context = (name: 'hot' | 'full', action: Action): Hit => ({ ladder: 'context', level: { name, at: 65, action }, value: 80 })
+  const pace = (name: 'hot' | 'over', action: Action): Hit => ({ ladder: 'pace', level: { name, at: 50, action }, value: 120, window: '5h' })
+
+  test('[Success] When: two readings are compared ; Should: hold an answer only while no new level asks for one', () => {
+    for (const row of [
+      { name: '[Success] When: a level that asks joins a block ; Should: hold', before: { context: context('full', 'block'), pace: null }, after: { context: context('full', 'block'), pace: pace('hot', 'ask') }, expected: true },
+      { name: '[Success] When: one of two blocks ends ; Should: hold', before: { context: context('full', 'block'), pace: pace('hot', 'block') }, after: { context: context('full', 'block'), pace: null }, expected: true },
+      { name: '[Success] When: the block moves to another level of the same number ; Should: not hold', before: { context: null, pace: pace('hot', 'block') }, after: { context: null, pace: pace('over', 'block') }, expected: false },
+      { name: '[Success] When: the block moves to the other number at a level of the same name ; Should: not hold', before: { context: context('hot', 'block'), pace: null }, after: { context: null, pace: pace('hot', 'block') }, expected: false },
+      { name: '[Success] When: a block starts beside a level that asks ; Should: not hold', before: { context: context('full', 'ask'), pace: null }, after: { context: context('full', 'ask'), pace: pace('hot', 'block') }, expected: false },
+      { name: '[Success] When: a block ends beside a level that asks ; Should: not hold', before: { context: context('full', 'block'), pace: pace('hot', 'ask') }, after: { context: null, pace: pace('hot', 'ask') }, expected: false },
+      { name: '[Success] When: the same level asks at both ; Should: hold', before: { context: null, pace: pace('hot', 'ask') }, after: { context: null, pace: pace('hot', 'ask') }, expected: true },
+    ] satisfies { name: string; before: Active; after: Active; expected: boolean }[]) {
+      expect(sameDemand(row.before, row.after), row.name).toBe(row.expected)
+    }
+  })
 })
 
 describe('sameGate', () => {

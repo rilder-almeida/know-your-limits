@@ -15,6 +15,7 @@ const DEFAULTS = {
   ],
   wakeAt: 0,
   symbol: '\u{F0238}',
+  bells: { on: '\u{F009A}', off: '\u{F009B}' },
   agentsNote: true,
   tuning: {
     burst: { five_hour: { factor: 2, release: 1.3 }, seven_day: { factor: 3, release: 2 } },
@@ -55,6 +56,16 @@ test('[Fail] When: context_hot_at is 35 with the default context_warm_at ; Shoul
 
 test('old keys are not read', () => {
   expect(ladders({ context_critical_at: 10, pace_tight_action: 'block', burst_factor: 5, burst_release_factor: 4, forecast_5h_half_life_minutes: 30, forecast_7d_half_life_hours: 12 })).toEqual(DEFAULTS)
+})
+
+test('[Success] When: the signs of the asks button are configured ; Should: trim them and give the default for a blank or a wrong value', () => {
+  for (const row of [
+    { name: '[Success] When: both are set ; Should: use both', options: { asks_on_symbol: ' + ', asks_off_symbol: '-' }, bells: { on: '+', off: '-' } },
+    { name: '[Success] When: only the off sign is set ; Should: keep the default on sign', options: { asks_off_symbol: 'x' }, bells: { on: '\u{F009A}', off: 'x' } },
+    { name: '[Success] When: one is blank and one is no text ; Should: give both defaults', options: { asks_on_symbol: '  ', asks_off_symbol: 7 }, bells: { on: '\u{F009A}', off: '\u{F009B}' } },
+  ] satisfies { name: string; options: Record<string, unknown>; bells: { on: string; off: string } }[]) {
+    expect(ladders(row.options).bells, row.name).toEqual(row.bells)
+  }
 })
 
 test('the burst symbol is configurable', () => {
