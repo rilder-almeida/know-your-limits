@@ -250,7 +250,7 @@ export const HELP = (symbol: string): Span[][] => [
   item('Esc', undefined, 'close'),
   [],
   [{ text: 'settings', isBold: true }],
-  item('/config', undefined, 'rows named headroom'),
+  item('/config', undefined, 'rows of this mod'),
 ]
 
 const paired = ([left, right]: [Span[][], Span[][]], columns: number): Span[][] =>

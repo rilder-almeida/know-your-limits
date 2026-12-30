@@ -2,9 +2,11 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import { ladders } from './config'
 import {
+  answer,
   audible,
   contextHit,
   effective,
+  isAnswered,
   isKind,
   line,
   nowLine,
@@ -18,8 +20,8 @@ import {
   timingOf,
   windowHit,
 } from './levels'
-import type { Limit } from './levels'
-import type { Action, Active, Hit } from '../types'
+import type { Limit, Resets } from './levels'
+import type { Action, Active, Answered, Hit } from '../types'
 import { projectionOf } from './forecast'
 
 const D = ladders({})
@@ -29,7 +31,8 @@ const resetIn = (ms: number) => new Date(NOW + ms).toISOString()
 
 describe('contextHit', () => {
   for (const [percent, expected] of [
-    [44, null],
+    [34, null],
+    [35, 'warm'],
     [45, 'warm'],
     [64, 'warm'],
     [65, 'hot'],
@@ -51,7 +54,7 @@ const CASE_2 = { kind: 'five_hour', percentUsed: 20, resetsAt: resetIn(3 * HOUR)
 const FULL = D.pace.at(-1)?.at ?? NaN
 
 describe('the context margin', () => {
-  const wide = ladders({ context_margin: 5 })
+  const wide = ladders({ context_warm_at: 45, context_margin: 5 })
 
   for (const { name, percent, held, expected } of [
     { name: '[Success] When: the fill sits 4 below warm and warm was held ; Should: hold warm', percent: 41, held: 'warm', expected: 'warm' },
@@ -266,16 +269,54 @@ describe('sameGate', () => {
   }
 })
 
+const paceOver = { ladder: 'pace', level: D.pace[2]!, value: 90, window: '5h' } as const
+const JITTER = 5 * 60_000
+const RESET = NOW + 2 * HOUR
+const BOTH: Resets = { '5h': RESET, '7d': RESET }
+const hotAnswer: Answered = { context: null, pace: { '5h': { level: 'hot', resetAt: RESET } } }
+
+describe('isAnswered', () => {
+  for (const row of [
+    { name: '[Success] When: the answered level is read again ; Should: give true', active: { context: null, pace: paceHot }, answered: hotAnswer, resets: BOTH, expected: true },
+    { name: '[Success] When: the level is lower than the answer ; Should: give true', active: { context: null, pace: paceHot }, answered: { context: null, pace: { '5h': { level: 'over', resetAt: RESET } } }, resets: BOTH, expected: true },
+    { name: '[Success] When: the level is higher than the answer ; Should: give false', active: { context: null, pace: paceOver }, answered: hotAnswer, resets: BOTH, expected: false },
+    { name: '[Success] When: the other window holds the level ; Should: give false', active: { context: null, pace: { ...paceHot, window: '7d' } }, answered: hotAnswer, resets: BOTH, expected: false },
+    { name: '[Success] When: the reset moved beyond the jitter ; Should: give false', active: { context: null, pace: paceHot }, answered: hotAnswer, resets: { ...BOTH, '5h': RESET + JITTER + 1 }, expected: false },
+    { name: '[Success] When: the reset moved within the jitter ; Should: give true', active: { context: null, pace: paceHot }, answered: hotAnswer, resets: { ...BOTH, '5h': RESET - JITTER }, expected: true },
+    { name: '[Success] When: the context level was not answered ; Should: give false', active: { context: full, pace: null }, answered: hotAnswer, resets: BOTH, expected: false },
+    { name: '[Success] When: the context level was answered ; Should: give true', active: { context: full, pace: null }, answered: { context: 'full', pace: {} }, resets: BOTH, expected: true },
+    { name: '[Success] When: no level asks ; Should: give true', active: { context: hot, pace: warm }, answered: { context: null, pace: {} }, resets: BOTH, expected: true },
+  ] satisfies { name: string; active: Active; answered: Answered; resets: Resets; expected: boolean }[]) {
+    test(row.name, () => {
+      expect(isAnswered(row.active, row.answered, row.resets, D.tuning)).toBe(row.expected)
+    })
+  }
+})
+
+describe('answer', () => {
+  for (const row of [
+    { name: '[Success] When: a lower level of the window is answered ; Should: keep the higher level', active: { context: null, pace: paceHot }, answered: { context: null, pace: { '5h': { level: 'over', resetAt: RESET } } }, expected: { context: null, pace: { '5h': { level: 'over', resetAt: RESET } } } },
+    { name: '[Success] When: a higher level of the window is answered ; Should: keep the new level', active: { context: null, pace: paceOver }, answered: hotAnswer, expected: { context: null, pace: { '5h': { level: 'over', resetAt: RESET } } } },
+    { name: '[Success] When: the other window is answered ; Should: keep the answer of the first', active: { context: null, pace: { ...paceHot, window: '7d' } }, answered: hotAnswer, expected: { context: null, pace: { '5h': { level: 'hot', resetAt: RESET }, '7d': { level: 'hot', resetAt: RESET } } } },
+    { name: '[Success] When: only the context asks ; Should: keep its level and add no pace', active: { context: full, pace: warm }, answered: { context: null, pace: {} }, expected: { context: 'full', pace: {} } },
+    { name: '[Success] When: the context does not ask ; Should: keep no context level', active: { context: hot, pace: paceHot }, answered: { context: 'full', pace: {} }, expected: { context: null, pace: { '5h': { level: 'hot', resetAt: RESET } } } },
+  ] satisfies { name: string; active: Active; answered: Answered; expected: Answered }[]) {
+    test(row.name, () => {
+      expect(answer(row.active, row.answered, BOTH, D.tuning)).toEqual(row.expected)
+    })
+  }
+})
+
 const hot66 = { ladder: 'context', level: D.context[1]!, value: 66 } as const
 const warm7d = { ladder: 'pace', level: D.pace[0]!, value: 39, window: '7d' } as const
 
 describe('line', () => {
   for (const [name, hit, out, expected] of [
-    ['context', hot66, undefined, 'headroom: context hot 66%: finish the current piece only, then start a fresh session'],
-    ['context ignores out', hot66, '1h', 'headroom: context hot 66%: finish the current piece only, then start a fresh session'],
-    ['pace with out', warm7d, '2d 2h', 'headroom: 7d pace warm +39%, out in 2d 2h: spending faster than the window allows, ease off'],
-    ['pace without out', warm7d, undefined, 'headroom: 7d pace warm +39%: spending faster than the window allows, ease off'],
-    ['last level', full, undefined, 'headroom: context full 77%: stop now and start a fresh session'],
+    ['context', hot66, undefined, 'know-your-limits: context hot 66%: finish the current piece only, then start a fresh session'],
+    ['context ignores out', hot66, '1h', 'know-your-limits: context hot 66%: finish the current piece only, then start a fresh session'],
+    ['pace with out', warm7d, '2d 2h', 'know-your-limits: 7d pace warm +39%, out in 2d 2h: spending faster than the window allows, ease off'],
+    ['pace without out', warm7d, undefined, 'know-your-limits: 7d pace warm +39%: spending faster than the window allows, ease off'],
+    ['last level', full, undefined, 'know-your-limits: context full 77%: stop now and start a fresh session'],
   ] as const) {
     test(name, () => {
       expect(line(hit, out)).toBe(expected)
@@ -285,9 +326,9 @@ describe('line', () => {
 
 describe('nowLine', () => {
   for (const row of [
-    { name: '[Success] When: only the context is above ok ; Should: give it with its next level', active: { context: hot66, pace: null }, out: undefined, expected: 'headroom: now context 66% (hot, full at 75%)' },
-    { name: '[Success] When: only the pace is above ok ; Should: give its window, value and run-out', active: { context: null, pace: warm7d }, out: '2d 2h', expected: 'headroom: now 7d pace +39% (warm), out in 2d 2h' },
-    { name: '[Success] When: both are above ok and the window lasts ; Should: give both with no run-out', active: { context: full, pace: warm7d }, out: undefined, expected: 'headroom: now context 77% (full), 7d pace +39% (warm)' },
+    { name: '[Success] When: only the context is above ok ; Should: give it with its next level', active: { context: hot66, pace: null }, out: undefined, expected: 'know-your-limits: now context 66% (hot, full at 75%)' },
+    { name: '[Success] When: only the pace is above ok ; Should: give its window, value and run-out', active: { context: null, pace: warm7d }, out: '2d 2h', expected: 'know-your-limits: now 7d pace +39% (warm), out in 2d 2h' },
+    { name: '[Success] When: both are above ok and the window lasts ; Should: give both with no run-out', active: { context: full, pace: warm7d }, out: undefined, expected: 'know-your-limits: now context 77% (full), 7d pace +39% (warm)' },
     { name: '[Success] When: nothing is above ok ; Should: give no text', active: { context: null, pace: null }, out: undefined, expected: '' },
   ] satisfies { name: string; active: Active; out: string | undefined; expected: string }[]) {
     test(row.name, () => {
@@ -313,7 +354,7 @@ describe('audible', () => {
 describe('rangeOf', () => {
   for (const [name, value, ladder, expected] of [
     ['context warm', 52, 'context', '<65%'],
-    ['context ok', 30, 'context', '<45%'],
+    ['context ok', 30, 'context', '<35%'],
     ['context full', 80, 'context', '>75%'],
     ['pace below zero', -40, 'pace', '<20%'],
     ['pace warm', 39, 'pace', '<50%'],

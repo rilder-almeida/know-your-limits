@@ -1,53 +1,54 @@
-# headroom
+# know-your-limits
 
-> headroom is a Claude Code mod (plugin). It shows the context fill and the rate-limit pace in a band above the prompt, forecasts when each rate-limit window runs out, and alerts, asks or blocks tool calls when a level gets high. At each subagent report, it tells Claude whether to resume an idle subagent that edited files or to start a fresh one. It reads every number from Claude Code itself, starts no process and makes no model call.
+> know-your-limits is a Claude Code mod (plugin). It shows the context fill and the rate-limit pace in a row above the prompt, forecasts when each rate-limit window runs out, and alerts, asks or blocks tool calls when a level gets high. At each subagent report, it tells Claude whether to resume an idle subagent that edited files or to start a fresh one. It reads every number from Claude Code itself, starts no process and makes no model call.
 
 ## Install
 
-- Install: `/plugin install headroom --marketplace rilder-almeida/headroom`
-- From a shell: `claude plugin marketplace add rilder-almeida/headroom`, then `claude plugin install headroom@headroom`
-- Update: `claude plugin marketplace update headroom`, then `claude plugin update headroom@headroom`
-- After an install or update, restart Claude Code. The band appears at the next session start.
-- Turn off: `/plugin disable headroom`
+- Install: `/plugin install know-your-limits --marketplace rilder-almeida/know-your-limits`
+- From a shell: `claude plugin marketplace add rilder-almeida/know-your-limits`, then `claude plugin install know-your-limits@know-your-limits`
+- Update: `claude plugin marketplace update know-your-limits`, then `claude plugin update know-your-limits@know-your-limits`
+- After an install or update, restart Claude Code. The row appears at the next session start.
+- Turn off: `/plugin disable know-your-limits`
 - No configuration is needed. The defaults below apply.
 
 ## Use
 
-- The band above the prompt is always visible. Compact row: `●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h`
+- The row above the prompt is always visible: `●●○○  │  5h ▲12% ⧗ 1h44   7d ▲39%! ⧗ 2d19h       [details]`
   - Four dots: context level (`ok`, `warm`, `hot`, `full`). Filled dots show the level reached.
   - `5h`, `7d`: the 5-hour and 7-day rate-limit windows.
   - `▲`/`▼` and a percent: pace, faster or slower than an even spread until the reset.
-  - `⧗` and a time: when the window runs out at the current speed. No `⧗` means that the window lasts until its reset.
+  - `⧗` and a time: when the window runs out at the current speed. A pace with no `⧗` means that the window lasts until its reset.
   - Colors: gray `ok`, yellow `warm`, orange `hot`, red `full`/`over`.
   - `⟲ <4m`: the cache of the newest idle subagent that edited files stays warm for less than 4 more minutes. Gray: a resume costs less than a fresh agent. Yellow, with `!` (`⟲ <4m!`): its context grew past the context where it began to edit. `+2` after it: two more idle subagents have a warm cache.
   - `↵ <38m`: while the session waits for you, the prompt cache of the main conversation stays warm for less than 38 more minutes. Always gray. Hidden while a turn or a background agent runs.
   - `!`, `!!`, `!!!` after a pace: the level `warm`, `hot`, `over`, so it reads without color.
   - `5h --`: the window reset and no reading came after the reset. `n/a`: no figure yet.
   - `󰈸` at the end: a burst is on (see Bursts).
-- Select `[+]` at the end of the row, or run `/headroom`, to open the detail panel: one card per window (bar, `level`, `at reset`, `runs out`, `gone`, `resets`), a `this session` card (`level`, `fresh`, `cache`, `if cold`, and `auto-compact on` while auto-compact is on) and a `subagents` card. `s` shows the summary, `h` the help, Escape or `[-]` closes it. Opened with `[+]`, the panel gets the keyboard only after a click inside it.
-- `/headroom` prints the reading as text only where no panel can show, as in `claude -p`.
-- `headroom_status`: a tool for Claude, with no input, always listed. It gives one line each for the context, the 5h and 7d windows, the session cache and a fresh session, then one line per idle implementer. Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. Claude calls it before dispatching subagents, at each stop point while the context level is above `ok`, and before choosing between a resumed and a fresh subagent. It always reads the main session. `ask` and `block` never stop it, and it needs no permission. To remove it: a `deny` rule for `mcp__headroom__headroom_status`.
-- Summary line example: `Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 1h05 before its reset, at 17:35. The last 20 minutes burned 60% per hour. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.` Times are local.
+- `[details]` at the end of the row takes the color of the worst level among the context and the windows.
+- Select `[details]` at the end of the row, or run `/know-your-limits`, to open the detail panel: one card per window (bar, `level`, `at reset`, `runs out`, `gone`, `resets`), a `this session` card (`level`, `fresh`, `cache`, `if cold`, and `auto-compact on` while auto-compact is on) and a `subagents` card. `s` shows the summary, `h` the help, Escape or `[close]` closes it, and while the panel is open the button on the row reads `[close]`. Opened with `[details]`, the panel gets the keyboard only after a click inside it.
+- `/know-your-limits` prints the reading as text only where no panel can show, as in `claude -p`.
+- `know_your_limits_status`: a tool for Claude, with no input, always listed. It gives one line each for the context, the 5h and 7d windows, the session cache and a fresh session, then one line per idle implementer. Like the note, it skips an implementer that Claude Code lists as `running`, `waiting` or `pending`. Claude calls it before dispatching subagents, at each stop point while the context level is above `ok`, and before choosing between a resumed and a fresh subagent. It always reads the main session. `ask` and `block` never stop it, and it needs no permission. To remove it: a `deny` rule for `mcp__know-your-limits__know_your_limits_status`.
+- Summary line example: `Context is warm at 41%, up 12% in the last 5 tool calls. The 5h window is hot at +45% pace and runs out 26m before its reset, at 17:35. The last 20 minutes burned 60% per hour. The 7d window is warm at +38% pace and runs out 11h before its reset, on Thursday at 22:00, so 5h is the tighter limit now.` Times are local.
 - Without a Claude subscription there are no rate-limit windows, so only the context level shows.
 
 ## Subagents
 
 - An implementer is a subagent that called `Edit`, `Write` or `NotebookEdit`. `began` is its context at its first edit, kept for good.
 - An implementer is idle when it reported and called no tool after that report. A main-session `SendMessage` to it, by id or name (a trailing ` [<ref>]` is ignored), counts as its tool call once the send runs with no error.
-- At each subagent report to the main conversation, headroom adds one line per idle implementer that Claude Code does not list as `running`, `waiting` or `pending` (the reporting agent always counts): the newest always, older ones only while their cache is warm, three at most. Example: `headroom: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until 21:14).`
+- At each subagent report to the main conversation, know-your-limits adds one line per idle implementer that Claude Code does not list as `running`, `waiting` or `pending` (the reporting agent always counts): the newest always, older ones only while their cache is warm, three at most. Example: `know-your-limits: resume fix-r3 (a1b2c3d) before 21:14 only: after that a fresh agent is cheaper (150k context, past the 120k it began editing at).`
 - The four verdicts:
   - Warm cache, context at or under `began`: resume, cheaper than a fresh agent.
   - Warm cache, context over `began`: resume before the cache goes cold.
   - Cold cache, context at or under `began`: resume, no dearer than a fresh agent.
   - Cold cache, context over `began`: start a fresh agent.
-- The cache stays warm 5 minutes after the last request, or 1 hour when `subagentPromptCacheTtl` or `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` (which wins) is `1h`. headroom reads the lifetime of each request.
+- The cache stays warm 5 minutes after the last request, or 1 hour when `subagentPromptCacheTtl` or `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL` (which wins) is `1h`. know-your-limits reads the lifetime of each request.
 - The panel's `subagents` card lists the three newest idle implementers with their context, `began` and the cheaper choice.
 
 ## Levels and actions
 
 | Number | Level | Starts at | Default action |
 |---|---|---|---|
-| Context fill | `warm` | 45% | `alert` |
+| Context fill | `warm` | 35% | `alert` |
 | Context fill | `hot` | 65% | `alert` |
 | Context fill | `full` | 75% | `ask` |
 | Pace | `warm` | +20% | `alert` |
@@ -56,18 +57,18 @@
 
 - Pace uses the worse of the 5-hour and 7-day windows, and counts only after the first 10% of a window. A window at 100% is `over` from its start.
 - Margins: a level starts at its threshold and ends only when the value falls the margin below it, so a value that wavers on a threshold sends no repeated lines. Defaults: 10 points for the 5-hour pace, 5 for the 7-day pace, 0 for the context.
-- `none`: nothing besides the band.
-- `alert`: one line to Claude on every change into an alerting level, sent once even when several tool results arrive together, for example `headroom: 7d pace warm +39%, out in 2d 19h: spending faster than the window allows, ease off`. While a number stays above `ok`, each prompt carries a short reading, for example `headroom: now context 53% (warm, hot at 65%)`. A prompt typed while a turn runs carries none; the next tool result or prompt does. In a long turn, a tool result carries one each time the context grows 5 points. A return to `ok` gives one line. `ask` and `block` send the same lines as `alert`.
-- `ask`: before the next tool call, the question `Block tools until this level changes?` with `Continue` or `Block`. Closing it with no answer lets the tool run and asks again next time. The answer holds until a level with `ask` or `block` changes. In a session with nobody to ask (`claude -p`), `ask` acts as `alert`.
-- `block`: every tool call in the main session but `headroom_status` is refused with the level line, until the level goes down. Subagents and questions to the user are never blocked.
+- `none`: nothing besides the row.
+- `alert`: one line to Claude on every change into an alerting level, sent once even when several tool results arrive together, for example `know-your-limits: 7d pace warm +39%, out in 2d 19h: spending faster than the window allows, ease off`. While a number stays above `ok`, each prompt carries a short reading, for example `know-your-limits: now context 53% (warm, hot at 65%)`. A prompt typed while a turn runs carries none; the next tool result or prompt does. In a long turn, a tool result carries one each time the context grows 5 points. A return to `ok` gives one line. `ask` and `block` send the same lines as `alert`.
+- `ask`: before the next tool call, the question `Block tools until this level changes?` with `Continue` or `Block`. Typing another answer holds that tool call and gives Claude the text; the next tool call asks again. Closing it with no answer lets the tool run and asks again next time. A context answer holds until a context level with `ask` or `block` changes. After `Continue` at a pace level, the same or a lower level of that window asks nothing, and a higher level, the other window or a reset of the window asks again. The answer belongs to the conversation, so the question can come again after `/clear` or `/resume`. A `Block` answer holds until a level with `ask` or `block` changes. In a session with nobody to ask (`claude -p`), `ask` acts as `alert`.
+- `block`: every tool call in the main session but `know_your_limits_status` is refused with the level line, until the level goes down. Subagents and questions to the user are never blocked.
 - If two levels are active, the most severe action counts.
 
 ## Bursts
 
 - 5-hour usage burst: lights when the spend of the last 20 minutes reaches 2 times the sustainable rate (the rate that empties the window at its reset). Goes out after 5 minutes under 1.3 times.
-- 7-day usage burst: lights when the spend of the last 3 hours reaches 3 times the sustainable rate. Goes out after 45 minutes under 2 times.
+- 7-day usage burst: lights when the spend of the last 6 hours reaches 3 times the sustainable rate. Goes out after 90 minutes under 2 times.
 - Context burst: lights when the context fill rises 10 points over the last 5 tool calls. Goes out after 2 tool calls with a rise under 5.
-- Claude gets one line when a burst lights, for example `headroom: 5h burst, 60% per hour over the last 20 minutes`. A burst that lights again inside its lookback sends no line, unless it got worse: 1.5 times the last rate, or 10 more points of rise.
+- Claude gets one line when a burst lights, for example `know-your-limits: 5h burst, 60% per hour over the last 20 minutes`. A burst that lights again inside its lookback sends no line, unless it got worse: 1.5 times the last rate, or 10 more points of rise.
 
 ## Burst symbol font
 
@@ -75,45 +76,44 @@
 - macOS: `brew install --cask font-fira-code-nerd-font`
 - Linux: download `FiraCode.zip` from https://github.com/ryanoasis/nerd-fonts/releases/latest, extract it into `~/.local/share/fonts`, then run `fc-cache -f`.
 - Windows: download `FiraCode.zip` from the same page, extract it, and install the `.ttf` files.
-- Then set `FiraCode Nerd Font` as the terminal font. Without a Nerd Font, set `burst_symbol` to a plain character such as `!`.
+- Then set `FiraCode Nerd Font` as the terminal font. Without a Nerd Font, set `burst_symbol` to a plain character such as `*`.
 
 ## Claude Code settings
 
-- headroom reads every number from Claude Code, so some Claude Code settings change what it shows.
-- The model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the context window that the context fill is a share of. At 45%, a 200K window holds 90K tokens, and a 1M window holds 450K.
-- `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: when Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off. While auto-compact is on, `/headroom` and `headroom_status` suggest turning it off. The switch is in `/config`, and it also turns off idle compaction.
+- know-your-limits reads every number from Claude Code, so some Claude Code settings change what it shows.
+- The model, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`: the context window that the context fill is a share of. At 35%, a 200K window holds 70K tokens, and a 1M window holds 350K.
+- `autoCompactEnabled`, `autoCompactWindow`, `CLAUDE_CODE_AUTO_COMPACT_WINDOW`: when Claude Code compacts the conversation. The context fill is a share of the whole window, so a compaction can come before the `warm`, `hot` or `full` level. To see the levels first, lower the context thresholds or turn auto-compact off. While auto-compact is on, `/know-your-limits` and `know_your_limits_status` suggest turning it off. The switch is in `/config`, and it also turns off idle compaction.
 - `promptCacheTtl`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`, `FORCE_PROMPT_CACHING_5M`: how long the cache of the main session stays warm. `↵`, the `cache` row and the shared file show the lifetime that Claude Code reports.
 - `DISABLE_PROMPT_CACHING` and its forms per model: no prompt cache. `↵` does not show, the `cache` row reads `n/a`, and the summary says nothing about the cache.
 - `subagentPromptCacheTtl`, `CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL`: how long the cache of a subagent stays warm: 5 minutes, or 1 hour with `1h`. The variable wins over the setting. `⟲`, the note and the `subagents` card follow the lifetime of each request.
 - An API key or a cloud provider in place of a Claude subscription: no rate-limit windows, so only the context level shows.
 - Usage past the included limit of the plan: Claude Code gives each cache 5 minutes, also where a setting asks for 1 hour.
 - `CLAUDE_CONFIG_DIR`: the folder of the shared state file.
-- `cleanupPeriodDays`: headroom removes from the shared file a session whose last heartbeat is older than this number of days.
+- `cleanupPeriodDays`: know-your-limits removes from the shared file a session whose last heartbeat is older than this number of days.
 - The `fresh` row divides by the window that `/context` measures against. With auto-compact on, that is the compaction window, which is 400K by default on a 1M window. Until the first response of a session, Claude Code reports that default as 1M, so `fresh` starts lower. `CLAUDE_CODE_AUTO_COMPACT_WINDOW` sets that window also with auto-compact off. In these cases, `fresh` and the context bar stand on two different bases.
 
 ## Configuration
 
-- Open `/config` and find the headroom rows, or run `claude plugin configure headroom`.
+- Open `/config` and find the know-your-limits rows, or run `claude plugin configure know-your-limits`.
 - `<number>_<level>_at`: the threshold, a number. A context threshold is 1 to 100. A pace threshold is at least 1. Keys: `context_warm_at`, `context_hot_at`, `context_full_at`, `pace_warm_at`, `pace_hot_at`, `pace_over_at`.
 - `<number>_<level>_action`: one of `none`, `alert`, `ask`, `block`. Keys: `context_warm_action`, `context_hot_action`, `context_full_action`, `pace_warm_action`, `pace_hot_action`, `pace_over_action`.
-- The thresholds of one number must go up from level to level. Otherwise headroom does not load and names the fields.
-- Bursts: `burst_5h_factor` (2), `burst_7d_factor` (3), `burst_5h_release_factor` (1.3, above 0 and not above `burst_5h_factor`), `burst_7d_release_factor` (2, above 0 and not above `burst_7d_factor`), `burst_5h_minutes` (20), `burst_7d_hours` (3), `burst_context_calls` (5, whole number), `burst_context_points` (10), `burst_context_release_points` (5, not above `burst_context_points`), `burst_symbol` (`󰈸`).
+- The thresholds of one number must go up from level to level. Otherwise know-your-limits does not load and names the fields.
+- Bursts: `burst_5h_factor` (2), `burst_7d_factor` (3), `burst_5h_release_factor` (1.3, above 0 and not above `burst_5h_factor`), `burst_7d_release_factor` (2, above 0 and not above `burst_7d_factor`), `burst_5h_minutes` (20), `burst_7d_hours` (6), `burst_context_calls` (5, whole number), `burst_context_points` (10), `burst_context_release_points` (5, not above `burst_context_points`), `burst_symbol` (`󰈸`).
 - Margins, in points: `pace_5h_margin` (10), `pace_7d_margin` (5), `context_margin` (0). Each pace margin is below `pace_warm_at`.
 - Other: `pace_warmup_percent` (10, below 100), `reset_jitter_minutes` (5), `wake_delay_seconds` (60).
-- A value out of range stops headroom from loading, and names the field.
-- `agents_note` (default `true`): the resume note, the `⟲` segment, the panel's subagents card and the implementers in `headroom_status`. Off: none of them; headroom still records implementers.
-- `wake_at` (default 75): when the 5-hour window passes this percent, headroom sends a prompt with a fresh reading at the window's reset. `0` turns it off. The range is 0 to 100.
-
-## Upgrade from 0.x
-
-Version 1.0.0 renamed the levels and does not read the old keys. Set values again under the new names: `opportunity` to `warm`, `critical` to `hot`, `limit` to `full` (context); `tight` to `warm`, `short` to `hot`, `overrun` to `over` (pace). Example: `context_limit_action` is now `context_full_action`.
+- A value out of range stops know-your-limits from loading, and names the field.
+- `agents_note` (default `true`): the resume note, the `⟲` segment, the panel's subagents card and the implementers in `know_your_limits_status`. Off: none of them; know-your-limits still records implementers.
+- `wake_at` (default 0): when the 5-hour window passes this percent, know-your-limits sends a prompt with a fresh reading at the window's reset. `0` turns it off. The range is 0 to 100.
 
 ## Shared state file
 
-- `$CLAUDE_CONFIG_DIR/headroom/headroom.json`, else `~/.claude/headroom/headroom.json`: the rate-limit windows, one entry per open session, and the last completed windows. Read only this file.
+- `$CLAUDE_CONFIG_DIR/know-your-limits/know-your-limits.json`, else `~/.claude/know-your-limits/know-your-limits.json`: the rate-limit windows, one entry per open session, and the last completed windows. Read only this file.
 - A session entry is current while its `aliveAt` is at most 2 minutes 30 seconds old. Each open session writes it every minute.
 
 ## Docs
 
-- [README](https://github.com/rilder-almeida/headroom/blob/main/README.md): the full guide, with a session walkthrough and the run-out forecast method
-- [Releases](https://github.com/rilder-almeida/headroom/releases): what changed in each version
+- [README](https://github.com/rilder-almeida/know-your-limits/blob/main/README.md): what the mod does and how to install it
+- [How it works](https://github.com/rilder-almeida/know-your-limits/blob/main/docs/how-it-works.md): the row, the panel, pace, the run-out forecast, bursts and subagents
+- [Configuration](https://github.com/rilder-almeida/know-your-limits/blob/main/docs/configuration.md): every key, the Claude Code settings that change the numbers, and the fonts
+- [The shared state file](https://github.com/rilder-almeida/know-your-limits/blob/main/docs/shared-state-file.md): field by field
+- [Releases](https://github.com/rilder-almeida/know-your-limits/releases): what changed in each version

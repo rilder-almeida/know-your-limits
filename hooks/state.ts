@@ -1,6 +1,5 @@
 import type { Fresh, HistoryEntry, Tuning } from '../types'
-import { isSameReset } from './forecast'
-import { isKind, KINDS } from './levels'
+import { isKind, isSameReset, KINDS } from './levels'
 import type { Kind } from './levels'
 
 /** One rate-limit window of the account, as the shared file holds it. */
@@ -186,7 +185,7 @@ export type Disk = {
 }
 
 const EMPTY: Shared = { version: 1, writer: '', account: { windows: {} }, sessions: {}, history: {} }
-const NOTE = 'headroom: the shared file'
+const NOTE = 'know-your-limits: the shared file'
 
 async function versionOf($: Disk, path: string): Promise<number> {
   const { version } = await $.fs.stat(path)
@@ -339,7 +338,7 @@ export const pathsOf = (env: PathEnv): Paths | null => {
 
   return folder === undefined
     ? null
-    : { root: folder, state: `${folder}/headroom/state.json`, published: `${folder}/headroom/headroom.json`, bad: `${folder}/headroom/state.json.bad` }
+    : { root: folder, state: `${folder}/know-your-limits/state.json`, published: `${folder}/know-your-limits/know-your-limits.json`, bad: `${folder}/know-your-limits/state.json.bad` }
 }
 
 type Json = Record<string, unknown>

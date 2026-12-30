@@ -1,24 +1,28 @@
 import { atom, read, update } from 'claude-code'
-import type { AgentInfo, AgentStatus, ElementConstructor, EngineInterface, Register, SessionPromptCache, SessionUsage, TextProps } from 'claude-code'
+import type { AgentInfo, AgentStatus, ElementConstructor, EngineInterface, PluginState, Register, SessionPromptCache, SessionUsage, TextProps } from 'claude-code'
 
-import type { Active, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Pending, Reading, Samples, Sections, Told } from '../types'
+import type { Active, Answered, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Pending, Reading, Samples, Sections, Told } from '../types'
 import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestFirst, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
-import { AUTO_COMPACT, compact, fit, readingsOf, report } from './band'
+import { AUTO_COMPACT, compact, fit, readingsOf, report, worstColor } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import { ladders } from './config'
 import type { Ladders, Tuning } from './config'
-import { duration, isSameReset } from './forecast'
+import { duration } from './forecast'
 import { freshOf, panelRows } from './panel'
 import { commitShared, pathsOf, readHistory, tenth } from './state'
 import type { Derived, Paths, SessionEntry, Shared } from './state'
 import { status } from './status'
 import { clockAt } from './summary'
+import type { Kind, Resets } from './levels'
 import {
+  answer,
   audible,
   contextHit,
   effective,
+  isAnswered,
   isKind,
+  isSameReset,
   KINDS,
   line,
   nowLine,
@@ -30,26 +34,30 @@ import {
 } from './levels'
 
 const NOTHING: Active = { context: null, pace: null }
+const UNANSWERED: Answered = { context: null, pace: {} }
 const EMPTY: Pending = { change: 0, levels: [], bursts: [] }
 const UNTOLD: Told = { context: null, pace: null }
 
-const levels = atom({ plugin: 'headroom', key: 'levels' } as const, NOTHING, { shape: 'levels-2' })
-const pending = atom({ plugin: 'headroom', key: 'pending' } as const, EMPTY, { shape: 'pending-3' })
-const told = atom({ plugin: 'headroom', key: 'told' } as const, UNTOLD, { shape: 'told-3' })
-const armedFor = atom({ plugin: 'headroom', key: 'armedFor' } as const, null as Armed | null, { shape: 'armed-2' })
-const grant = atom({ plugin: 'headroom', key: 'grant' } as const, 'pending' as Grant, { shape: 'grant-2' })
-const reading = atom({ plugin: 'headroom', key: 'reading' } as const, null as Reading | null)
-const history = atom({ plugin: 'headroom', key: 'history' } as const, null as Shared['history'] | null, { shape: 'history-1' })
-const pane = atom({ plugin: 'headroom', key: 'pane' } as const, false)
-const sections = atom({ plugin: 'headroom', key: 'sections' } as const, { summary: false, help: false } as Sections)
-const samples = atom({ plugin: 'headroom', key: 'samples' } as const, {} as Samples)
-const trail = atom({ plugin: 'headroom', key: 'trail' } as const, [] as number[])
-const latches = atom({ plugin: 'headroom', key: 'latches' } as const, {} as Latches)
-const calls = atom({ plugin: 'headroom', key: 'calls' } as const, 0)
-const held = atom({ plugin: 'headroom', key: 'held' } as const, {} as Held)
-const implementers = atom({ plugin: 'headroom', key: 'implementers' } as const, {} as Implementers)
-const tick = atom({ plugin: 'headroom', key: 'tick' } as const, 0)
-const main = atom({ plugin: 'headroom', key: 'main' } as const, { status: 'idle', cache: null } as MainSession)
+const levels = atom({ plugin: 'know-your-limits', key: 'levels' } as const, NOTHING, { shape: 'levels-2' })
+const pending = atom({ plugin: 'know-your-limits', key: 'pending' } as const, EMPTY, { shape: 'pending-3' })
+const dropped = atom({ plugin: 'know-your-limits', key: 'dropped' } as const, null as Active['context'], { shape: 'dropped-1' })
+const told = atom({ plugin: 'know-your-limits', key: 'told' } as const, UNTOLD, { shape: 'told-3' })
+const armedFor = atom({ plugin: 'know-your-limits', key: 'armedFor' } as const, null as Armed | null, { shape: 'armed-2' })
+const grant = atom({ plugin: 'know-your-limits', key: 'grant' } as const, 'pending' as Grant, { shape: 'grant-2' })
+const answered = atom({ plugin: 'know-your-limits', key: 'answered' } as const, UNANSWERED, { shape: 'answered-1' })
+const reading = atom({ plugin: 'know-your-limits', key: 'reading' } as const, null as Reading | null)
+const history = atom({ plugin: 'know-your-limits', key: 'history' } as const, null as Shared['history'] | null, { shape: 'history-1' })
+const pane = atom({ plugin: 'know-your-limits', key: 'pane' } as const, false)
+const sections = atom({ plugin: 'know-your-limits', key: 'sections' } as const, { summary: false, help: false } as Sections)
+const samples = atom({ plugin: 'know-your-limits', key: 'samples' } as const, {} as Samples)
+const trail = atom({ plugin: 'know-your-limits', key: 'trail' } as const, [] as number[])
+const latches = atom({ plugin: 'know-your-limits', key: 'latches' } as const, {} as Latches)
+const calls = atom({ plugin: 'know-your-limits', key: 'calls' } as const, 0)
+const held = atom({ plugin: 'know-your-limits', key: 'held' } as const, {} as Held)
+const implementers = atom({ plugin: 'know-your-limits', key: 'implementers' } as const, {} as Implementers)
+const ignored = atom({ plugin: 'know-your-limits', key: 'ignored' } as const, [] as string[])
+const tick = atom({ plugin: 'know-your-limits', key: 'tick' } as const, 0)
+const main = atom({ plugin: 'know-your-limits', key: 'main' } as const, { status: 'idle', cache: null } as MainSession)
 
 const offset = (ms: number): number => new Date(ms).getTimezoneOffset()
 
@@ -106,7 +114,7 @@ const amend = ($: EngineInterface, change: (prev: Pending) => Pending): Promise<
       unsaved = null
     } catch (error) {
       unsaved = next
-      $.ui.log(`headroom: the lines that wait for Claude could not be written: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the lines that wait for Claude could not be written: ${String(error)}`, { to: 'debug' })
     }
   })
 
@@ -147,28 +155,33 @@ const liveBandOf = async ($: EngineInterface, config: Ladders, usage: Pick<Sessi
   return { ...band, main: { ...band.main, cache: cacheFrom(usage.promptCache) } }
 }
 
-const keepMain = async ($: EngineInterface, change: Partial<MainSession>): Promise<boolean> => {
+const keepMain = async ($: EngineInterface, change: () => Partial<MainSession>): Promise<boolean> => {
   try {
     const was = await read($, main)
 
-    if (JSON.stringify({ ...was, ...change }) === JSON.stringify(was)) {
+    if (JSON.stringify({ ...was, ...change() }) === JSON.stringify(was)) {
       return false
     }
 
-    await update($, main, prev => ({ ...prev, ...change }))
+    await update($, main, prev => ({ ...prev, ...change() }))
 
     return true
   } catch (error) {
-    $.ui.log(`headroom: the main session could not be kept: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: the main session could not be kept: ${String(error)}`, { to: 'debug' })
 
     return false
   }
 }
 
+const keepCache = ($: EngineInterface, mine: Conversation, cache: SessionPromptCache | undefined): Promise<boolean> =>
+  keepMain($, () => (mine === resets ? { cache: cacheFrom(cache) } : {}))
+
 const readingOf = (usage: Pick<SessionUsage, 'context' | 'rateLimits'>): Reading => ({
   context: usage.context.percent,
   rateLimits: [...usage.rateLimits],
 })
+
+const withoutFigure = (last: Reading): Reading => ({ ...last, context: undefined })
 
 const loadStored = async <T,>(
   $: EngineInterface,
@@ -178,7 +191,7 @@ const loadStored = async <T,>(
   verb: 'is' | 'are',
 ): Promise<T | undefined> => {
   const value = await $.store.get(key).catch((error: unknown) => {
-    $.ui.log(`headroom: its stored ${name} could not be read: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: its stored ${name} could not be read: ${String(error)}`, { to: 'debug' })
 
     return undefined
   })
@@ -188,7 +201,7 @@ const loadStored = async <T,>(
   }
 
   if (!isValid(value)) {
-    $.ui.log(`headroom: its stored ${name} ${verb} unreadable: ${JSON.stringify(value)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: its stored ${name} ${verb} unreadable: ${JSON.stringify(value)}`, { to: 'debug' })
 
     return undefined
   }
@@ -197,10 +210,10 @@ const loadStored = async <T,>(
 }
 
 const usageLine = (kind: string, rate: number, tuning: Tuning): string =>
-  `headroom: ${isKind(kind) ? windowOf(kind).label : kind} burst, ${Math.round(rate * 3_600_000)}% per hour over the last ${span(lookbackOf(kind, tuning) ?? 0)}`
+  `know-your-limits: ${isKind(kind) ? windowOf(kind).label : kind} burst, ${Math.round(rate * 3_600_000)}% per hour over the last ${span(lookbackOf(kind, tuning) ?? 0)}`
 
 const contextLine = (rise: number, count: number): string =>
-  `headroom: context burst, up ${rise}% in the last ${count} tool call${count === 1 ? '' : 's'}`
+  `know-your-limits: context burst, up ${rise}% in the last ${count} tool call${count === 1 ? '' : 's'}`
 
 let timer: { cancel: () => void } | null = null
 
@@ -209,6 +222,7 @@ const isSameAs = (armed: Armed | null, resetsAt: string | undefined, config: Lad
 
 const wake = async ($: EngineInterface, config: Ladders) => {
   timer = null
+  const mine = conversationNow()
   const armed = await read($, armedFor)
 
   await update($, armedFor, () => null)
@@ -223,12 +237,17 @@ const wake = async ($: EngineInterface, config: Ladders) => {
 
   const band = await liveBandOf($, config, usage)
   const fresh = report(band)
-  const mine = resets
 
-  const submitted = await $.prompt.submit({ text: `headroom: the 5h window reset. Fresh reading:\n${fresh}`, wait: false })
+  if (mine !== resets) {
+    $.ui.log('know-your-limits: wake dropped: the conversation it reported on is gone', { to: 'debug' })
+
+    return
+  }
+
+  const submitted = await $.prompt.submit({ text: `know-your-limits: the 5h window reset. Fresh reading:\n${fresh}`, wait: false })
 
   if (submitted.drop !== undefined) {
-    $.ui.log(`headroom: wake dropped: ${submitted.drop}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: wake dropped: ${submitted.drop}`, { to: 'debug' })
 
     return
   }
@@ -251,12 +270,12 @@ const arm = async ($: EngineInterface, config: Ladders, resetsAt: string, used: 
   await update($, armedFor, () => ({ resetsAt, used }))
   timer = $.clock.after(Math.max(0, wait), () => {
     wake($, config).catch((error: unknown) => {
-      $.ui.log(`headroom: wake failed: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: wake failed: ${String(error)}`, { to: 'debug' })
     })
   })
 }
 
-type Live = { active: Active; grant: Grant; epoch: number }
+type Live = { active: Active; dropped: Active['context']; grant: Grant; answered: Answered; resets: Resets; epoch: number }
 
 type View = { active: Active; lit: Latches; readings: Readings | null }
 
@@ -264,7 +283,16 @@ let live: Live | null = null
 let loading: Promise<Live> | null = null
 
 const load = async ($: EngineInterface): Promise<Live> => {
-  live = { active: await read($, levels), grant: await read($, grant), epoch: 0 }
+  const stored = await read($, reading)
+
+  live = {
+    active: await read($, levels),
+    dropped: await read($, dropped),
+    grant: await read($, grant),
+    answered: await read($, answered),
+    resets: resetsOf(stored?.rateLimits ?? []),
+    epoch: 0,
+  }
 
   return live
 }
@@ -272,12 +300,25 @@ const load = async ($: EngineInterface): Promise<Live> => {
 const current = ($: EngineInterface) => {
   loading ??= load($).catch((error: unknown) => {
     loading = null
-    $.ui.log(`headroom: its stored levels could not load: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: its stored levels could not load: ${String(error)}`, { to: 'debug' })
 
     throw error
   })
 
   return loading
+}
+
+const resetOf = (limits: Reading['rateLimits'], kind: Kind): number =>
+  Date.parse(limits.find(limit => limit.kind === kind)?.resetsAt ?? '')
+
+const resetsOf = (limits: Reading['rateLimits']): Resets => ({ '5h': resetOf(limits, 'five_hour'), '7d': resetOf(limits, 'seven_day') })
+
+const forgetAnswer = (state: Live): void => {
+  state.answered = UNANSWERED
+  state.dropped = state.active.context ?? state.dropped
+  state.active = { ...state.active, context: null }
+  state.epoch += 1
+  state.grant = state.grant === 'blocked' && effective(state.active) === 'ask' ? 'blocked' : 'pending'
 }
 
 const actionOf = (state: Live) =>
@@ -287,21 +328,18 @@ const isGating = ($: EngineInterface, state: Live | null): boolean => {
   try {
     return state !== null && actionOf(state) === 'block'
   } catch (error) {
-    $.ui.log(`headroom: its stored levels are unreadable: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: its stored levels are unreadable: ${String(error)}`, { to: 'debug' })
 
     return false
   }
 }
-
-const answerOf = (answer: string): Grant | null =>
-  answer === 'Continue' ? 'granted' : answer === 'Block' ? 'blocked' : null
 
 const measureNow = async (
   $: EngineInterface,
   config: Ladders,
   e: Pick<SessionUsage, 'context' | 'rateLimits'>,
   isToolCall: boolean,
-  mine: number,
+  mine: Conversation,
 ): Promise<View> => {
   const now = await $.clock.now()
   const previous = await read($, held)
@@ -339,7 +377,7 @@ const measureNow = async (
 
   if (isToolCall) {
     const count = await update($, calls, prev => prev + 1)
-    const kept = await update($, trail, prev => follow(prev, e.context.percent, config.tuning))
+    const kept = await update($, trail, prev => (mine === resets ? follow(prev, e.context.percent, config.tuning) : prev))
     const rise = contextRise(kept)
     const { next, tell } = latch(lit.context ?? DARK, rise, count, contextRule(config.tuning))
 
@@ -350,20 +388,26 @@ const measureNow = async (
     }
   }
 
-  await update($, latches, () => lit)
+  await update($, latches, () => (mine === resets ? lit : keepOf(lit, {}).latches))
 
   const readings = readingsOf({ ...(await bandOf($, config, readingOf(e))), now })
-  const active = activeOf(readings, previous, config)
+  const measured = activeOf(readings, previous, config)
   const standing: Held = Object.fromEntries([
-    ...(active.context === null ? [] : [['context', active.context.level.name]]),
+    ...(measured.context === null ? [] : [['context', measured.context.level.name]]),
     ...readings.windows.flatMap(one => (one.pace === null || one.pace.level === 'ok' ? [] : [[one.limit.kind, one.pace.level]])),
   ])
 
-  await update($, held, () => standing)
+  await update($, held, () => (mine === resets ? standing : keepOf({}, standing).held))
   const state = await current($)
   const before = state.active
+  const said = { ...before, context: before.context ?? state.dropped }
+  const active = mine === resets ? measured : { ...measured, context: null }
 
   state.active = active
+
+  state.dropped = mine === resets ? null : said.context
+
+  state.resets = resetsOf(e.rateLimits)
   const hot = e.rateLimits.find(limit => limit.kind === 'five_hour')
   const hotReset = hot?.resetsAt === undefined ? NaN : Date.parse(hot.resetsAt)
 
@@ -377,7 +421,7 @@ const measureNow = async (
     await arm($, config, hot.resetsAt, hot.percentUsed)
   }
 
-  await update($, reading, () => readingOf(e))
+  await update($, reading, () => (mine === resets ? readingOf(e) : withoutFigure(readingOf(e))))
 
   const moved = e.rateLimits.some(limit => {
     const was = last?.rateLimits.find(one => one.kind === limit.kind)
@@ -387,21 +431,29 @@ const measureNow = async (
 
   if (moved) {
     await $.store.set(SAMPLES_KEY, await read($, samples)).catch((error: unknown) => {
-      $.ui.log(`headroom: the burst samples could not be stored: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the burst samples could not be stored: ${String(error)}`, { to: 'debug' })
     })
   }
 
-  await update($, levels, () => active)
+  await update($, levels, () => state.active)
+  await update($, dropped, () => state.dropped)
 
-  if (!sameGate(before, active)) {
+  if (!sameGate({ ...before, pace: null }, { ...active, pace: null })) {
+    state.answered = { ...state.answered, context: null }
+    await update($, answered, () => state.answered)
+  }
+
+  const due: Grant = effective(active) === 'ask' && isAnswered(active, state.answered, state.resets, config.tuning) ? 'granted' : 'pending'
+
+  if (!sameGate(before, active) || (state.grant !== 'blocked' && state.grant !== due)) {
     state.epoch += 1
-    state.grant = 'pending'
-    await update($, grant, () => 'pending')
+    state.grant = due
+    await update($, grant, () => state.grant)
   }
 
   await amend($, prev => {
     const queued = { ...prev, bursts: [...prev.bursts, ...bursts] }
-    const next = sameLevels(before, active) ? queued : { ...queued, change: prev.change + 1, levels: linesOf(active, readings) }
+    const next = sameLevels(said, measured) ? queued : { ...queued, change: prev.change + 1, levels: linesOf(active, readings) }
 
     return mine === resets ? next : withoutContext(next)
   })
@@ -416,7 +468,7 @@ const measureNow = async (
         saved = shot
       })
       .catch((error: unknown) => {
-        $.ui.log(`headroom: the burst state could not be stored: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the burst state could not be stored: ${String(error)}`, { to: 'debug' })
       })
   }
 
@@ -437,8 +489,8 @@ type Facts = { paths: Paths; pid: number; writer: string }
 
 class Missing extends Error {}
 
-const NOTE = 'headroom: the shared file'
-const BREAKDOWN_NOTE = 'headroom: the context breakdown could not be read'
+const NOTE = 'know-your-limits: the shared file'
+const BREAKDOWN_NOTE = 'know-your-limits: the context breakdown could not be read'
 const MINUTE = 60_000
 const DAY = 86_400_000
 
@@ -585,6 +637,7 @@ const shareNow = async (
   context: SessionUsage['context'],
   view: View,
   isBeat: boolean,
+  mine: Conversation,
 ): Promise<void> => {
   if (known === null) {
     return
@@ -633,6 +686,10 @@ const shareNow = async (
           ),
         )
 
+  if (mine !== resets) {
+    return
+  }
+
   const wrote = await commitShared(
     $,
     known.paths,
@@ -659,9 +716,10 @@ const heartbeat = ($: EngineInterface, config: Ladders): void => {
 
   beating ??= $.clock.every(MINUTE, () => {
     enqueue(async () => {
+      const mine = conversationNow()
       const latest = await $.session.usage()
 
-      await shareNow($, config, await factsOf($), latest.context, { active: await read($, levels), lit: await read($, latches), readings: null }, true)
+      await shareNow($, config, await factsOf($), latest.context, { active: await read($, levels), lit: await read($, latches), readings: null }, true, mine)
     }).catch((error: unknown) => {
       $.ui.log(`${NOTE} heartbeat failed: ${String(error)}`, { to: 'debug' })
     })
@@ -669,9 +727,10 @@ const heartbeat = ($: EngineInterface, config: Ladders): void => {
 }
 
 const shareAfterState = async ($: EngineInterface, config: Ladders): Promise<void> => {
+  const mine = conversationNow()
   const usage = await $.session.usage()
 
-  await shareNow($, config, await factsOf($), usage.context, { active: await read($, levels), lit: await read($, latches), readings: null }, false)
+  await shareNow($, config, await factsOf($), usage.context, { active: await read($, levels), lit: await read($, latches), readings: null }, false, mine)
 }
 
 const leave = async ($: EngineInterface, config: Ladders, known: Facts, id: string): Promise<void> => {
@@ -694,10 +753,10 @@ const measure = (
   config: Ladders,
   e: Pick<SessionUsage, 'context' | 'rateLimits' | 'promptCache'>,
   isToolCall = false,
-  mine = resets,
+  mine = conversationNow(),
 ) =>
   enqueue(async () => {
-    if (await keepMain($, { cache: cacheFrom(e.promptCache) })) {
+    if (await keepCache($, mine, e.promptCache)) {
       await rearm($, config)
     }
     const known = await factsOf($)
@@ -715,13 +774,15 @@ const measure = (
 
     const view = await measureNow($, config, e, isToolCall, mine)
 
-    await shareNow($, config, known, e.context, view, false).catch((error: unknown) => {
+    await shareNow($, config, known, e.context, view, false, mine).catch((error: unknown) => {
       $.ui.log(`${NOTE} could not be updated: ${String(error)}`, { to: 'debug' })
     })
   })
 
 const begin = async ($: EngineInterface, id: string) => {
-  if ((await read($, implementers))[id] !== undefined) {
+  const mine = conversationNow()
+
+  if ((await read($, implementers))[id] !== undefined || left.has(id) || (await read($, ignored)).includes(id)) {
     return
   }
 
@@ -733,7 +794,7 @@ const begin = async ($: EngineInterface, id: string) => {
 
   const seed = refresh({ id, label: '', began: contextOf(info), context: 0, lastAt: null, ttlMs: 0, reportedAt: 0, calledAt: 0 }, info, 0)
 
-  await update($, implementers, all => ({ [id]: seed, ...all }))
+  await update($, implementers, all => (mine === resets ? { [id]: seed, ...all } : all))
 }
 
 const DONE: readonly AgentStatus[] = ['idle', 'completed', 'failed', 'killed']
@@ -780,14 +841,15 @@ const waitOf = async ($: EngineInterface, config: Ladders): Promise<number | nul
 }
 
 const redraw = async ($: EngineInterface, config: Ladders, mine: number): Promise<void> => {
+  const conversation = conversationNow()
   const usage = await $.session.usage().catch((error: unknown) => {
-    $.ui.log(`headroom: the prompt cache could not be read: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: the prompt cache could not be read: ${String(error)}`, { to: 'debug' })
 
     return undefined
   })
 
   if (usage !== undefined) {
-    await keepMain($, { cache: cacheFrom(usage.promptCache) })
+    await keepCache($, conversation, usage.promptCache)
   }
   await update($, tick, n => n + 1)
 
@@ -802,7 +864,7 @@ const redraw = async ($: EngineInterface, config: Ladders, mine: number): Promis
 
 const rearm = ($: EngineInterface, config: Ladders): Promise<void> =>
   track($, config).catch((error: unknown) => {
-    $.ui.log(`headroom: the band redraw could not be armed: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: the band redraw could not be armed: ${String(error)}`, { to: 'debug' })
   })
 
 const track = async ($: EngineInterface, config: Ladders): Promise<void> => {
@@ -827,7 +889,7 @@ const track = async ($: EngineInterface, config: Ladders): Promise<void> => {
       ? null
       : $.clock.after(wait, () => {
           redraw($, config, mine).catch((error: unknown) => {
-            $.ui.log(`headroom: the band could not be redrawn: ${String(error)}`, { to: 'debug' })
+            $.ui.log(`know-your-limits: the band could not be redrawn: ${String(error)}`, { to: 'debug' })
           })
         })
 }
@@ -877,7 +939,7 @@ const take = async ($: EngineInterface): Promise<Pending> => {
   return taken
 }
 
-const giveBack = ($: EngineInterface, mine: number, taken: Pending) =>
+const giveBack = ($: EngineInterface, mine: Conversation, taken: Pending) =>
   amend($, prev => {
     const { change, levels, bursts } = mine === resets ? taken : withoutContext(taken)
 
@@ -892,14 +954,14 @@ const backOf = (was: Told, active: Active, readings: Readings): { context: strin
   const isYoung = one !== undefined && (one.resetAt !== null || one.warmsUntil !== null)
 
   return {
-    context: was.context === null || active.context !== null || figure === null ? null : `headroom: context back to ok, ${figure.percent}%`,
+    context: was.context === null || active.context !== null || figure === null ? null : `know-your-limits: context back to ok, ${figure.percent}%`,
     pace:
       active.pace !== null || one === undefined
         ? null
         : one.pace !== null
-          ? `headroom: ${one.label} pace back to ok, ${signed(one.pace.value)}`
+          ? `know-your-limits: ${one.label} pace back to ok, ${signed(one.pace.value)}`
           : isYoung
-            ? `headroom: ${one.label} window reset, no pace yet`
+            ? `know-your-limits: ${one.label} window reset, no pace yet`
             : null,
   }
 }
@@ -909,9 +971,73 @@ const saidOf = (given: Active, back: ReturnType<typeof backOf>): Partial<Told> =
   ...(back.pace !== null ? { pace: null } : given.pace?.ladder === 'pace' ? { pace: given.pace.window } : {}),
 })
 
-let resets = 0
+type Conversation = number | null
 
-const hear = ($: EngineInterface, mine: number, saying: (was: Told) => Partial<Told>) =>
+let resets = 0
+const left = new Set<string>()
+let isEnding = false
+
+const conversationNow = (): Conversation => (isEnding ? null : resets)
+
+const quietly = <T,>($: EngineInterface, what: string, done: string, job: Promise<T>): Promise<T | undefined> =>
+  job.catch((error: unknown) => {
+    $.ui.log(`know-your-limits: the ${what} could not be ${done}: ${String(error)}`, { to: 'debug' })
+
+    return undefined
+  })
+
+const forgotten = <T,>($: EngineInterface, what: string, job: Promise<T>): Promise<T | undefined> => quietly($, what, 'forgotten', job)
+
+const carried = <T,>($: EngineInterface, what: string, job: Promise<T>): Promise<T | undefined> => quietly($, what, 'kept', job)
+
+const forgetUnread = async ($: EngineInterface): Promise<void> => {
+  live = { active: NOTHING, dropped: null, grant: 'pending', answered: UNANSWERED, resets: resetsOf([]), epoch: 0 }
+  loading = Promise.resolve(live)
+
+  await forgotten($, 'answer', $.state.set({ plugin: 'know-your-limits', key: 'answered' } as const, { shape: 'answered-1', value: UNANSWERED }))
+  await forgotten($, 'active context level', $.state.set({ plugin: 'know-your-limits', key: 'levels' } as const, { shape: 'levels-2', value: NOTHING }))
+  await forgotten($, 'grant', $.state.set({ plugin: 'know-your-limits', key: 'grant' } as const, { shape: 'grant-2', value: 'pending' }))
+}
+
+const forgetConversation = async ($: EngineInterface): Promise<void> => {
+  const state = await forgotten($, 'answer', current($))
+
+  resets += 1
+
+  if (state === undefined) {
+    await forgetUnread($)
+  } else {
+    forgetAnswer(state)
+    await forgotten($, 'answer', update($, answered, () => state.answered))
+    await forgotten($, 'active context level', update($, levels, () => state.active))
+    await forgotten($, 'grant', update($, grant, () => state.grant))
+  }
+
+  await amend($, withoutContext)
+  await forgotten($, 'record of what Claude was told', update($, told, () => UNTOLD))
+  await forgotten($, 'context level', update($, held, prev => keepOf({}, prev).held))
+  await forgotten($, 'context burst', update($, latches, prev => keepOf(prev, {}).latches))
+  await forgotten($, 'context trail', update($, trail, () => []))
+  await forgotten($, 'context figure', update($, reading, prev => (prev === null ? null : withoutFigure(prev))))
+  await forgotten($, 'prompt cache', update($, main, prev => ({ ...prev, cache: null })))
+  const carriedOver = await carried($, 'old subagents', read($, ignored))
+  const listed = await forgotten($, 'subagents left behind', $.agent.list())
+
+  carriedOver?.forEach(id => left.add(id))
+  listed?.forEach(one => left.add(one.id))
+  await forgotten(
+    $,
+    'idle subagents',
+    update($, implementers, all => {
+      Object.keys(all).forEach(id => left.add(id))
+
+      return {}
+    }),
+  )
+  await forgotten($, 'old subagents', $.state.set({ plugin: 'know-your-limits', key: 'ignored' }, [...left]))
+}
+
+const hear = ($: EngineInterface, mine: Conversation, saying: (was: Told) => Partial<Told>) =>
   update($, told, was => (mine === resets ? { ...was, ...saying(was) } : was))
 
 const NO_RETURNS = { context: null, pace: null } as const
@@ -942,14 +1068,14 @@ const between = async ($: EngineInterface, config: Ladders, moment: Moment, chan
 type Given = { text: string; settle: (hasEntered: boolean) => Promise<void> }
 
 const tell = ($: EngineInterface, config: Ladders, moment: Moment): Promise<Given | null> => {
-  const mine = resets
+  const mine = conversationNow()
 
   return enqueue(async () => {
     const taken = await take($)
     const hitOn = (ladder: Hit['ladder']): Hit | null => taken.levels.find(one => one.hit.ladder === ladder)?.hit ?? null
     const changed: Active = { context: hitOn('context'), pace: hitOn('pace') }
     const { lines, said } = await between($, config, moment, changed).catch((error: unknown) => {
-      $.ui.log(`headroom: the reading for Claude could not be made: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the reading for Claude could not be made: ${String(error)}`, { to: 'debug' })
 
       return { lines: [], said: saidOf(changed, NO_RETURNS) }
     })
@@ -976,7 +1102,7 @@ const tell = ($: EngineInterface, config: Ladders, moment: Moment): Promise<Give
     }).then(
       () => true,
       async (error: unknown) => {
-        $.ui.log(`headroom: the record of what Claude was told could not be written: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the record of what Claude was told could not be written: ${String(error)}`, { to: 'debug' })
         await giveBack($, mine, taken)
 
         return false
@@ -1006,7 +1132,7 @@ const tell = ($: EngineInterface, config: Ladders, moment: Moment): Promise<Give
   })
 }
 
-const STATUS_TOOL = 'mcp__headroom__headroom_status'
+const STATUS_TOOL = 'mcp__know-your-limits__know_your_limits_status'
 
 const usageWithBreakdown = ($: EngineInterface): Promise<SessionUsage> =>
   $.session.usage({ breakdown: 'summary' }).catch((error: unknown) => {
@@ -1032,7 +1158,7 @@ const statusNow = async ($: EngineInterface, config: Ladders): Promise<string> =
   return status(band, freshOf(usage.context.breakdown), idle, isAutoCompactOn(usage))
 }
 
-const PANE = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true } as const
+const PANE = { id: 'know-your-limits', title: 'know-your-limits', focus: true, closeOnEscape: true } as const
 
 const SECTIONS = ['summary', 'help'] as const
 
@@ -1044,7 +1170,7 @@ const openPane = ($: EngineInterface): Promise<boolean> =>
       return opened.isPlaced
     },
     (error: unknown) => {
-      $.ui.log(`headroom: the panel could not open: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the panel could not open: ${String(error)}`, { to: 'debug' })
 
       return false
     },
@@ -1054,7 +1180,7 @@ const closePane = ($: EngineInterface): Promise<void> =>
   $.ui.close({ id: PANE.id }).then(
     () => syncPane($),
     (error: unknown) => {
-      $.ui.log(`headroom: the panel could not close: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the panel could not close: ${String(error)}`, { to: 'debug' })
     },
   )
 
@@ -1063,7 +1189,7 @@ const loadSections = async ($: EngineInterface): Promise<void> => {
     await $.store.get(name).then(
       value => update($, sections, prev => ({ ...prev, [name]: value === true })),
       (error: unknown) => {
-        $.ui.log(`headroom: the ${name} section could not be read: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the ${name} section could not be read: ${String(error)}`, { to: 'debug' })
       },
     )
   }
@@ -1073,7 +1199,7 @@ const isPaneListed = ($: EngineInterface): Promise<boolean | undefined> =>
   $.ui.panes().then(
     panes => panes.some(one => one.id === PANE.id),
     (error: unknown) => {
-      $.ui.log(`headroom: the open panes could not be read: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the open panes could not be read: ${String(error)}`, { to: 'debug' })
 
       return undefined
     },
@@ -1093,11 +1219,75 @@ const syncPane = async ($: EngineInterface): Promise<void> => {
   }
 }
 
+type Crossing = { what: string; take: () => Promise<unknown>; put: (was: unknown) => Promise<unknown> }
+
+const across = <T,>(what: string, take: () => Promise<T>, put: (was: T) => Promise<unknown>): Crossing => ({ what, take, put: was => put(was as T) })
+
+const fromLive = (what: string, put: (state: Live) => Promise<unknown>): Crossing =>
+  across(what, () => Promise.resolve(null), async () => (live === null ? undefined : put(live)))
+
+const joined = (was: Pending, now: Pending): Pending => ({
+  change: was.change + now.change,
+  levels: now.change === 0 ? was.levels : now.levels,
+  bursts: [...was.bursts.filter(one => !now.bursts.some(other => other.text === one.text)), ...now.bursts],
+})
+
+type Key = keyof PluginState['know-your-limits']
+
+const atSwap = ($: EngineInterface): Record<Key, Crossing | 'stays behind'> => ({
+  dropped: fromLive('level Claude last heard', state => update($, dropped, () => state.dropped)),
+  levels: fromLive('active level', state => update($, levels, () => state.active)),
+  grant: fromLive('grant', state => update($, grant, () => state.grant)),
+  answered: fromLive('pace answer', state => update($, answered, () => state.answered)),
+  samples: across('burst samples', () => read($, samples), was => update($, samples, () => was)),
+  latches: across('usage bursts', () => read($, latches), was => update($, latches, () => keepOf(was, {}).latches)),
+  held: across('pace margin', () => read($, held), was => update($, held, () => keepOf({}, was).held)),
+  reading: across('usage figures', () => read($, reading), was => update($, reading, now => now ?? (was === null ? null : withoutFigure(was)))),
+  history: across('window history', () => read($, history), was => update($, history, now => now ?? was)),
+  armedFor: across('reset timer', () => read($, armedFor), was => update($, armedFor, now => now ?? (timer === null ? null : was))),
+  pending: across('waiting lines', () => read($, pending), was => amend($, now => joined(withoutContext(was), now))),
+  sections: across('panel sections', () => read($, sections), was => update($, sections, () => was)),
+  pane: across('open panel', () => read($, pane), async was => {
+    const isOpen = (await isPaneListed($)) ?? was
+
+    await update($, pane, () => isOpen)
+  }),
+  told: 'stays behind',
+  trail: 'stays behind',
+  calls: 'stays behind',
+  implementers: 'stays behind',
+  ignored: across('old subagents', () => Promise.resolve(null), () => update($, ignored, () => [...left])),
+  main: 'stays behind',
+  tick: 'stays behind',
+})
+
+const crossingsOf = ($: EngineInterface): Crossing[] => Object.values(atSwap($)).filter(one => one !== 'stays behind')
+
+const crossing = new Map<string, unknown>()
+
+const pack = async ($: EngineInterface): Promise<void> => {
+  for (const { what, take } of crossingsOf($)) {
+    await carried($, what, take().then(was => crossing.set(what, was)))
+  }
+}
+
+const unpack = async ($: EngineInterface): Promise<void> => {
+  const packed = new Map(crossing)
+
+  crossing.clear()
+
+  for (const { what, put } of crossingsOf($)) {
+    if (packed.has(what)) {
+      await carried($, what, put(packed.get(what)))
+    }
+  }
+}
+
 const flip = async ($: EngineInterface, name: (typeof SECTIONS)[number]): Promise<void> => {
   const next = await update($, sections, prev => ({ ...prev, [name]: !prev[name] }))
 
   await $.store.set(name, next[name]).catch((error: unknown) => {
-    $.ui.log(`headroom: the ${name} section could not be stored: ${String(error)}`, { to: 'debug' })
+    $.ui.log(`know-your-limits: the ${name} section could not be stored: ${String(error)}`, { to: 'debug' })
   })
 }
 
@@ -1115,7 +1305,7 @@ const row = (Text: ElementConstructor<TextProps>, spans: readonly Span[], key: s
 
 export const register: Register = (on, options) => {
   const config = ladders(options)
-  let asking: { epoch: number; answer: Promise<Grant | null> } | null = null
+  let asking: { epoch: number; active: Active; resets: Resets; answer: Promise<string> } | null = null
 
   on('session.start', async ($, e, next) => {
     const kept = (await loadStored($, SAMPLES_KEY, isSamples, 'burst samples', 'are')) ?? {}
@@ -1142,7 +1332,7 @@ export const register: Register = (on, options) => {
       const limits = await $.session.usage().then(
         usage => usage.rateLimits,
         (error: unknown) => {
-          $.ui.log(`headroom: the usage read at session start failed: ${String(error)}`, { to: 'debug' })
+          $.ui.log(`know-your-limits: the usage read at session start failed: ${String(error)}`, { to: 'debug' })
 
           return []
         },
@@ -1159,19 +1349,19 @@ export const register: Register = (on, options) => {
     }
 
     await $.command.register({
-      name: 'headroom',
+      name: 'know-your-limits',
       description: 'Show context, rate-limit windows, pace and run-out time',
     })
 
     await $.tool
       .register({
-        name: 'headroom_status',
+        name: 'know_your_limits_status',
         description:
-          "Returns headroom's current reading of the main session: context level, pace and run-out of the 5h and 7d rate-limit windows, session cache, where a fresh session starts, and whether to resume each idle subagent that edited files. Read-only, no input. Call it before dispatching subagents, at each stop point while the context level is above ok, and before choosing between resuming a subagent and starting a fresh one.",
+          "Returns know-your-limits's current reading of the main session: context level, pace and run-out of the 5h and 7d rate-limit windows, session cache, where a fresh session starts, and whether to resume each idle subagent that edited files. Read-only, no input. Call it before dispatching subagents, at each stop point while the context level is above ok, and before choosing between resuming a subagent and starting a fresh one.",
         isDeferred: false,
       })
       .catch((error: unknown) => {
-        $.ui.log(`headroom: the status tool could not be registered: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the status tool could not be registered: ${String(error)}`, { to: 'debug' })
       })
 
     await rearm($, config)
@@ -1185,33 +1375,59 @@ export const register: Register = (on, options) => {
     ticking?.cancel()
     ticking = null
 
-    if (e.reason === 'clear') {
-      timer?.cancel()
-      timer = null
-      await update($, armedFor, () => null)
+    const isSwap = e.reason === 'clear' || e.reason === 'resume'
+
+    isEnding = isSwap
+    next.signal.addEventListener('abort', () => {
+      isEnding = false
+    })
+
+    try {
+      if (e.reason === 'clear') {
+        timer?.cancel()
+        timer = null
+        await forgotten($, 'reset timer', update($, armedFor, () => null))
+      }
+
+      if (isSwap) {
+        await pack($)
+        await forgetConversation($)
+      } else {
+        beating?.cancel()
+        beating = null
+      }
+
+      const known = written.get(e.sessionId)
+
+      if (known !== undefined) {
+        written.delete(e.sessionId)
+        await enqueue(() => leave($, config, known, e.sessionId)).catch((error: unknown) => {
+          $.ui.log(`${NOTE} could not be updated: ${String(error)}`, { to: 'debug' })
+        })
+      }
+
+      const ended = await next(e)
+
+      if (isSwap && !next.signal.aborted) {
+        await pack($)
+      }
+
+      return ended
+    } finally {
+      isEnding = false
     }
+  })
 
-    if (e.reason === 'clear' || e.reason === 'resume') {
-      resets += 1
-      await amend($, withoutContext)
-      await update($, told, () => UNTOLD)
-    } else {
-      beating?.cancel()
-      beating = null
-    }
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
 
-    const known = written.get(e.sessionId)
+    await unpack($)
 
-    if (known !== undefined) {
-      written.delete(e.sessionId)
-      await enqueue(() => leave($, config, known, e.sessionId))
-    }
-
-    return next(e)
+    return loaded
   })
 
   on('session.state', async ($, e, next) => {
-    if (await keepMain($, { status: e.status })) {
+    if (await keepMain($, () => ({ status: e.status }))) {
       await rearm($, config)
     }
     await enqueue(() => shareAfterState($, config)).catch((error: unknown) => {
@@ -1233,10 +1449,9 @@ export const register: Register = (on, options) => {
     }
 
     const state = await current($)
-    const last = await read($, reading)
-    const readings = readingsOf(await bandOf($, config, last))
 
     for (;;) {
+      const readings = readingsOf(await bandOf($, config, await read($, reading)))
       const action = actionOf(state)
       const reason = loud(state.active, readings)
 
@@ -1257,18 +1472,28 @@ export const register: Register = (on, options) => {
       if (asking?.epoch !== asked) {
         asking = {
           epoch: asked,
+          active: state.active,
+          resets: state.resets,
           answer: $.ui
             .ask(`${reason}\nBlock tools until this level changes?`, ['Continue', 'Block'])
-            .then(answerOf)
             .catch((error: unknown) => {
-              $.ui.log(`headroom: the ask got no answer: ${String(error)}`, { to: 'debug' })
+              $.ui.log(`know-your-limits: the ask got no answer: ${String(error)}`, { to: 'debug' })
 
-              return null
+              return ''
             }),
         }
       }
 
-      const chosen = await asking.answer
+      const shown = asking
+      const reply = (await shown.answer).trim()
+
+      if (reply !== '' && reply !== 'Continue' && reply !== 'Block') {
+        if (asking === shown) {
+          asking = null
+        }
+
+        return { deny: `know-your-limits: this call did not run. The person answered: ${reply}` }
+      }
 
       if (state.epoch !== asked) {
         continue
@@ -1276,12 +1501,23 @@ export const register: Register = (on, options) => {
 
       asking = null
 
-      if (chosen === null) {
+      if (reply === '') {
         return next(e)
       }
 
-      state.grant = chosen
-      await update($, grant, () => chosen)
+      state.grant = reply === 'Continue' ? 'granted' : 'blocked'
+
+      if (state.grant === 'granted') {
+        state.answered = answer(shown.active, state.answered, shown.resets, config.tuning)
+
+        if (state.active !== shown.active && !isAnswered(state.active, state.answered, state.resets, config.tuning)) {
+          state.grant = 'pending'
+        }
+
+        await update($, answered, () => state.answered)
+      }
+
+      await update($, grant, () => state.grant)
     }
   }).catch(($, e, next) => {
     if (next.called) {
@@ -1290,11 +1526,11 @@ export const register: Register = (on, options) => {
 
     if (isGating($, live)) {
       return {
-        deny: 'headroom: its guard failed while block was on, so tools stay blocked. Try again, or run /plugin disable headroom.',
+        deny: 'know-your-limits: its guard failed while block was on, so tools stay blocked. Try again, or run /plugin disable know-your-limits.',
       }
     }
 
-    $.ui.log('headroom: its guard failed with no ask or block level active, so the call runs', {
+    $.ui.log('know-your-limits: its guard failed with no ask or block level active, so the call runs', {
       to: 'debug',
     })
 
@@ -1307,12 +1543,12 @@ export const register: Register = (on, options) => {
     if (id !== undefined) {
       if (EDITS.includes(e.tool)) {
         await begin($, id).catch((error: unknown) => {
-          $.ui.log(`headroom: the implementer could not be recorded: ${String(error)}`, { to: 'debug' })
+          $.ui.log(`know-your-limits: the implementer could not be recorded: ${String(error)}`, { to: 'debug' })
         })
       }
 
       await stamp($, config, id).catch((error: unknown) => {
-        $.ui.log(`headroom: the tool call could not be stamped: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the tool call could not be stamped: ${String(error)}`, { to: 'debug' })
       })
     }
 
@@ -1323,9 +1559,9 @@ export const register: Register = (on, options) => {
     enqueue(() => statusNow($, config)).then(
       result => ({ result }),
       (error: unknown) => {
-        $.ui.log(`headroom: the status tool could not read the session: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the status tool could not read the session: ${String(error)}`, { to: 'debug' })
 
-        return { deny: `headroom: the session could not be read: ${String(error)}` }
+        return { deny: `know-your-limits: the session could not be read: ${String(error)}` }
       },
     ),
   )
@@ -1335,7 +1571,7 @@ export const register: Register = (on, options) => {
 
     if (e.agentId === undefined && e.tool === 'SendMessage' && result.deny === undefined && result.isError !== true) {
       await resumed($, config, e.to).catch((error: unknown) => {
-        $.ui.log(`headroom: the resumed agent could not be stamped: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the resumed agent could not be stamped: ${String(error)}`, { to: 'debug' })
       })
     }
 
@@ -1345,7 +1581,7 @@ export const register: Register = (on, options) => {
   on('agent.report', async ($, e, next) => {
     const result = await next(e)
     const notes = await notesFor($, e.agentId).catch((error: unknown) => {
-      $.ui.log(`headroom: the resume note could not be made: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: the resume note could not be made: ${String(error)}`, { to: 'debug' })
 
       return ''
     })
@@ -1380,20 +1616,20 @@ export const register: Register = (on, options) => {
       return entered
     } finally {
       await given.settle(hasEntered).catch((error: unknown) => {
-        $.ui.log(`headroom: the record of what a prompt gave Claude could not be settled: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the record of what a prompt gave Claude could not be settled: ${String(error)}`, { to: 'debug' })
       })
     }
   })
 
   on('classic.PostToolUse', async ($, e, next) => {
     const ran = await next(e)
-    const mine = resets
+    const mine = conversationNow()
 
     await $.session
       .usage()
       .then(usage => measure($, config, usage, true, mine))
       .catch((error: unknown) => {
-        $.ui.log(`headroom: the reading after a tool could not be taken: ${String(error)}`, { to: 'debug' })
+        $.ui.log(`know-your-limits: the reading after a tool could not be taken: ${String(error)}`, { to: 'debug' })
       })
     const given = e.agent_id === undefined ? await tell($, config, 'tool') : null
 
@@ -1410,7 +1646,7 @@ export const register: Register = (on, options) => {
     }
 
     const below = await next(e).catch((error: unknown) => {
-      $.ui.log(`headroom: nothing drew beneath the band: ${String(error)}`, { to: 'debug' })
+      $.ui.log(`know-your-limits: nothing drew beneath the band: ${String(error)}`, { to: 'debug' })
 
       return undefined
     })
@@ -1420,9 +1656,11 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button } = $.ui.resolve(e)
     const mine = (
       <Box key="band-head" flexDirection="row">
-        {row(Text, fit(compact(band), e.props.bodyColumns - 4), 'band')}
+        {row(Text, fit(compact(band), e.props.bodyColumns - 10), 'band')}
         <Box flexGrow={1} />
-        <Button key="panel" plain label={isOpen ? '[-]' : '[+]'} onPress={() => (isOpen ? closePane($) : openPane($))} />
+        <Button key="panel" plain label={isOpen ? '[close]' : '[details]'} onPress={() => (isOpen ? closePane($) : openPane($))}>
+          <Text color={worstColor(readingsOf(band))}>{isOpen ? '[close]' : '[details]'}</Text>
+        </Button>
       </Box>
     )
 
@@ -1458,7 +1696,7 @@ export const register: Register = (on, options) => {
     return (
       <Box flexDirection="column" flexGrow={1}>
         <Text key="pane-title" bold wrap="truncate-end">
-          headroom
+          know-your-limits
         </Text>
         <Box key="pane-body" flexDirection="column" flexGrow={1} overflowY="scroll">
           {[...drawn.help, ...(drawn.help.length === 0 ? [] : [[]]), ...drawn.cards].map((spans, i) => row(Text, spans, `pane-${i}`))}
@@ -1480,7 +1718,7 @@ export const register: Register = (on, options) => {
     )
   })
 
-  on('command.run', { command: 'headroom' }, $ =>
+  on('command.run', { command: 'know-your-limits' }, $ =>
     enqueue(async () => ((await openPane($)) ? {} : { text: await reportNow($, config), isTextDisplayOnly: true as const })),
   )
 }

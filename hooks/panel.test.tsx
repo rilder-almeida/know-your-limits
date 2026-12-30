@@ -311,7 +311,7 @@ describe('sessionCard', () => {
         name: '[Success] When: the context sits below the first level ; Should: name ok and the first level',
         band: { ...SESSION, reading: { context: 30, rateLimits: [] } },
         fresh: FRESH,
-        expected: ['this session', `${used(7)}${empty(17)}  30%`, 'level     ok · warm at 45%', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
+        expected: ['this session', `${used(7)}${empty(17)}  30%`, 'level     ok · warm at 35%', 'fresh     starts at 6% (60k)', 'cache     warm <38m (1h)', 'if cold   rewrites 150k'],
         color: 'inactive',
       },
       {
@@ -563,7 +563,7 @@ const HELP_LINES = [
   'Esc      close',
   '',
   'settings',
-  '/config  rows named headroom',
+  '/config  rows of this mod',
 ]
 
 describe('HELP', () => {

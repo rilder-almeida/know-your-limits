@@ -50,16 +50,16 @@ test('pathsOf names the three files from the folder variables', () => {
     [
       '[Success] When: CLAUDE_CONFIG_DIR is set ; Should: use it before the others',
       { configDir: '/cfg', home: '/home/u', userProfile: 'C:/u' },
-      { root: '/cfg', state: '/cfg/headroom/state.json', published: '/cfg/headroom/headroom.json', bad: '/cfg/headroom/state.json.bad' },
+      { root: '/cfg', state: '/cfg/know-your-limits/state.json', published: '/cfg/know-your-limits/know-your-limits.json', bad: '/cfg/know-your-limits/state.json.bad' },
     ],
     [
       '[Success] When: only HOME is set ; Should: use its .claude folder',
       { home: '/home/u' },
       {
         root: '/home/u/.claude',
-        state: '/home/u/.claude/headroom/state.json',
-        published: '/home/u/.claude/headroom/headroom.json',
-        bad: '/home/u/.claude/headroom/state.json.bad',
+        state: '/home/u/.claude/know-your-limits/state.json',
+        published: '/home/u/.claude/know-your-limits/know-your-limits.json',
+        bad: '/home/u/.claude/know-your-limits/state.json.bad',
       },
     ],
     [
@@ -67,9 +67,9 @@ test('pathsOf names the three files from the folder variables', () => {
       { userProfile: 'C:/u' },
       {
         root: 'C:/u/.claude',
-        state: 'C:/u/.claude/headroom/state.json',
-        published: 'C:/u/.claude/headroom/headroom.json',
-        bad: 'C:/u/.claude/headroom/state.json.bad',
+        state: 'C:/u/.claude/know-your-limits/state.json',
+        published: 'C:/u/.claude/know-your-limits/know-your-limits.json',
+        bad: 'C:/u/.claude/know-your-limits/state.json.bad',
       },
     ],
     ['[Fail] When: no variable is set ; Should: answer null', {}, null],
@@ -503,9 +503,9 @@ type Event = 'exists' | 'stat' | 'read' | 'write' | 'copy' | 'rename'
 type Files = Record<string, { text: string; version: number }>
 type Inject = { event: Event; path: string; nth: number; act: (files: Files) => string | undefined }
 
-const STATE = '/cfg/headroom/state.json'
-const PUBLISHED = '/cfg/headroom/headroom.json'
-const BAD = '/cfg/headroom/state.json.bad'
+const STATE = '/cfg/know-your-limits/state.json'
+const PUBLISHED = '/cfg/know-your-limits/know-your-limits.json'
+const BAD = '/cfg/know-your-limits/state.json.bad'
 
 const shared = (ids: readonly string[]): string =>
   JSON.stringify(file({ sessions: Object.fromEntries(ids.map(id => [id, alive(-30 * SEC)])) }))
@@ -690,7 +690,7 @@ test('commitShared keeps the internal file and publishes it', async () => {
     ],
     [
       '[Success] When: an old temporary file is left by a crash ; Should: publish the new text over it',
-      { [STATE]: { text: shared(['seed']), version: 1 }, '/cfg/headroom/headroom.json.tmp-me': { text: 'old', version: 4 } },
+      { [STATE]: { text: shared(['seed']), version: 1 }, '/cfg/know-your-limits/know-your-limits.json.tmp-me': { text: 'old', version: 4 } },
       [],
       null,
       change({}),
@@ -826,7 +826,7 @@ test('commitShared keeps the internal file and publishes it', async () => {
     expect(idsIn(files, STATE), name).toEqual(expected.sessions)
     expect(files[PUBLISHED] !== undefined && files[PUBLISHED].text === files[STATE]?.text, name).toBe(expected.isPublished)
     expect(files[BAD]?.text ?? null, name).toBe(expected.bad)
-    expect(world.logs.filter(line => line.startsWith('headroom: the shared file')).length, name).toBe(expected.logs)
+    expect(world.logs.filter(line => line.startsWith('know-your-limits: the shared file')).length, name).toBe(expected.logs)
     expect(world.logs.length, name).toBe(expected.logs)
     expect(world.logs[0] ?? '', name).toContain(expected.says ?? '')
     expect(asked.count, name).toBe(expected.asked)
@@ -863,7 +863,7 @@ test('readHistory reads the history of the internal file', async () => {
       [],
       null,
       null,
-      { says: 'Error: /cfg/headroom/state.json is unparsable' },
+      { says: 'Error: /cfg/know-your-limits/state.json is unparsable' },
     ],
     [
       '[Fail] When: the file has another version ; Should: reject',
@@ -871,7 +871,7 @@ test('readHistory reads the history of the internal file', async () => {
       [],
       null,
       null,
-      { says: 'Error: /cfg/headroom/state.json is foreign' },
+      { says: 'Error: /cfg/know-your-limits/state.json is foreign' },
     ],
     [
       '[Fail] When: the file version moves during the read ; Should: reject',
@@ -879,7 +879,7 @@ test('readHistory reads the history of the internal file', async () => {
       [{ event: 'read', path: STATE, nth: 1, act: moved }],
       null,
       null,
-      { says: 'Error: /cfg/headroom/state.json changed during the read' },
+      { says: 'Error: /cfg/know-your-limits/state.json changed during the read' },
     ],
     [
       '[Fail] When: the read is refused ; Should: reject',

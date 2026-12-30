@@ -66,7 +66,7 @@ const cacheLine = ({ status, cache }: MainSession, readings: Readings): string =
   return `session cache: ${state}, ${cache.ttl} lifetime${rewrite}`
 }
 
-/** The reading headroom gives the model: context, the auto-compact line while it is on, one line per window, the session cache, where a fresh session starts and one resume line per idle implementer given. */
+/** The reading know-your-limits gives the model: context, the auto-compact line while it is on, one line per window, the session cache, where a fresh session starts and one resume line per idle implementer given. */
 export const status = (band: BandInput, fresh: Fresh | null, idle: readonly Implementer[], isAutoCompactOn: boolean): string => {
   const readings = readingsOf(band)
 

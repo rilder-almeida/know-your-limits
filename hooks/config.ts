@@ -16,7 +16,7 @@ const ACTIONS: readonly Action[] = ['none', 'alert', 'ask', 'block']
 
 const DEFAULTS: { context: readonly Level[]; pace: readonly Level[] } = {
   context: [
-    { name: 'warm', at: 45, action: 'alert' },
+    { name: 'warm', at: 35, action: 'alert' },
     { name: 'hot', at: 65, action: 'alert' },
     { name: 'full', at: 75, action: 'ask' },
   ],
@@ -27,7 +27,7 @@ const DEFAULTS: { context: readonly Level[]; pace: readonly Level[] } = {
   ],
 }
 
-const DEFAULT_WAKE_AT = 75
+const DEFAULT_WAKE_AT = 0
 
 const DEFAULT_SYMBOL = '\u{F0238}'
 
@@ -41,11 +41,11 @@ const RANGES = { context: [1, 100], pace: [1, Infinity] } as const
 
 const inRange = (key: string, value: number, low: number, high: number): void => {
   if (value < low) {
-    throw new Error(`headroom: ${key} (${value}) must be at least ${low}`)
+    throw new Error(`know-your-limits: ${key} (${value}) must be at least ${low}`)
   }
 
   if (value > high) {
-    throw new Error(`headroom: ${key} (${value}) must be at most ${high}`)
+    throw new Error(`know-your-limits: ${key} (${value}) must be at most ${high}`)
   }
 }
 
@@ -68,7 +68,7 @@ const ladder = (
 
     if (before !== undefined && level.at <= before.at) {
       throw new Error(
-        `headroom: ${name}_${before.name}_at (${before.at}) must be below ${name}_${level.name}_at (${level.at})`,
+        `know-your-limits: ${name}_${before.name}_at (${before.at}) must be below ${name}_${level.name}_at (${level.at})`,
       )
     }
   })
@@ -88,7 +88,7 @@ const KNOBS = {
   releaseFactor5h: { key: 'burst_5h_release_factor', fallback: 1.3, unit: 1, above: 0 },
   releaseFactor7d: { key: 'burst_7d_release_factor', fallback: 2, unit: 1, above: 0 },
   lookback5h: { key: 'burst_5h_minutes', fallback: 20, unit: MINUTE, min: 1 },
-  lookback7d: { key: 'burst_7d_hours', fallback: 3, unit: HOUR, min: 1 },
+  lookback7d: { key: 'burst_7d_hours', fallback: 6, unit: HOUR, min: 1 },
   contextCalls: { key: 'burst_context_calls', fallback: 5, unit: 1, min: 1, isWhole: true },
   contextRise: { key: 'burst_context_points', fallback: 10, unit: 1, min: 1 },
   contextRelease: { key: 'burst_context_release_points', fallback: 5, unit: 1, min: 0 },
@@ -104,11 +104,11 @@ const knob = (options: Record<string, unknown>, spec: Knob): number => {
   const value = number(options[spec.key], spec.fallback)
 
   if ('above' in spec && value <= spec.above) {
-    throw new Error(`headroom: ${spec.key} (${value}) must be above ${spec.above}`)
+    throw new Error(`know-your-limits: ${spec.key} (${value}) must be above ${spec.above}`)
   }
 
   if ('min' in spec && (value < spec.min || (spec.isWhole === true && !Number.isInteger(value)))) {
-    throw new Error(`headroom: ${spec.key} (${value}) must be ${spec.isWhole === true ? 'a whole number ' : ''}at least ${spec.min}`)
+    throw new Error(`know-your-limits: ${spec.key} (${value}) must be ${spec.isWhole === true ? 'a whole number ' : ''}at least ${spec.min}`)
   }
 
   return value * spec.unit
@@ -118,12 +118,12 @@ const tuning = (options: Record<string, unknown>): Tuning => {
   const warmup = knob(options, KNOBS.warmup)
 
   if (warmup >= 1) {
-    throw new Error(`headroom: pace_warmup_percent (${warmup * 100}) must be below 100`)
+    throw new Error(`know-your-limits: pace_warmup_percent (${warmup * 100}) must be below 100`)
   }
 
   const below = (low: Knob, high: Knob) => {
     if (knob(options, low) > knob(options, high)) {
-      throw new Error(`headroom: ${low.key} (${knob(options, low)}) must not exceed ${high.key} (${knob(options, high)})`)
+      throw new Error(`know-your-limits: ${low.key} (${knob(options, low)}) must not exceed ${high.key} (${knob(options, high)})`)
     }
   }
 
@@ -166,7 +166,7 @@ export const ladders = (options: Record<string, unknown>): Ladders => {
     [KNOBS.margin7d.key, tuned.margin.seven_day],
   ] as const) {
     if (margin >= first) {
-      throw new Error(`headroom: ${key} (${margin}) must be below pace_warm_at (${first})`)
+      throw new Error(`know-your-limits: ${key} (${margin}) must be below pace_warm_at (${first})`)
     }
   }
 

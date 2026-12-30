@@ -1,4 +1,4 @@
-import type { Action, Active, Held, Hit, Level, LevelName, Tuning } from '../types'
+import type { Answered, Action, Active, Held, Hit, Level, LevelName, Tuning } from '../types'
 import type { Projection } from './forecast'
 
 /** One rate-limit window as the engine reports it. */
@@ -6,7 +6,7 @@ export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
 const HOUR = 3_600_000
 
-/** A rate-limit window kind headroom knows. */
+/** A rate-limit window kind know-your-limits knows. */
 export type Kind = 'five_hour' | 'seven_day'
 
 const WINDOWS: Record<Kind, { length: number; label: '5h' | '7d' }> = {
@@ -14,10 +14,10 @@ const WINDOWS: Record<Kind, { length: number; label: '5h' | '7d' }> = {
   seven_day: { length: 168 * HOUR, label: '7d' },
 }
 
-/** Whether a name is a window kind headroom knows. */
+/** Whether a name is a window kind know-your-limits knows. */
 export const isKind = (kind: string): kind is Kind => Object.keys(WINDOWS).includes(kind)
 
-/** Every window kind headroom knows, in the order the windows are listed. */
+/** Every window kind know-your-limits knows, in the order the windows are listed. */
 export const KINDS: readonly Kind[] = Object.keys(WINDOWS).filter(isKind)
 
 const SEVERITY: readonly Action[] = ['none', 'alert', 'ask', 'block']
@@ -34,6 +34,9 @@ const ADVICE: Record<Hit['ladder'], Partial<Record<LevelName, string>>> = {
     over: 'start nothing new, finish the current step, then pause',
   },
 }
+
+/** Whether two reset times sit close enough to name the same window. */
+export const isSameReset = (a: number, b: number, tuning: Tuning): boolean => Math.abs(a - b) <= tuning.jitter
 
 /** The length and short label of a rate-limit window kind. */
 export const windowOf = (kind: Kind): { length: number; label: '5h' | '7d' } => WINDOWS[kind]
@@ -154,7 +157,7 @@ export const nowLine = ({ context, pace }: Active, ladder: readonly Level[], out
     ...(pace?.ladder !== 'pace' ? [] : [`${pace.window} pace ${signed(pace.value)} (${pace.level.name})${out === undefined ? '' : `, out in ${out}`}`]),
   ]
 
-  return parts.length === 0 ? '' : `headroom: now ${parts.join(', ')}`
+  return parts.length === 0 ? '' : `know-your-limits: now ${parts.join(', ')}`
 }
 
 /** The bound that ends a value's level: `<65%` below the next threshold, `>75%` past the last one. */
@@ -179,12 +182,48 @@ export const sameLevels = (a: Active, b: Active): boolean =>
   a.context?.level.name === b.context?.level.name &&
   a.pace?.level.name === b.pace?.level.name
 
-const gating = (hit: Hit | null): string | undefined =>
+const gating = (hit: Hit | null): LevelName | undefined =>
   hit !== null && atLeast(hit.level.action, 'ask') ? hit.level.name : undefined
 
 /** Whether two readings hold the same levels that ask or block. */
 export const sameGate = (a: Active, b: Active): boolean =>
   gating(a.context) === gating(b.context) && gating(a.pace) === gating(b.pace)
+
+/** The reset time of each window, in milliseconds, by its label; `NaN` without one. */
+export type Resets = Record<'5h' | '7d', number>
+
+/** Every level name, from the mildest to the most severe. */
+export const STEEPNESS: readonly LevelName[] = ['warm', 'hot', 'full', 'over']
+
+const askingPace = ({ pace }: Active) => (pace?.ladder === 'pace' && gating(pace) !== undefined ? pace : null)
+
+/** Whether every active level that asks was already answered: the same context level, and a pace level no higher than the answer of its window before the reset. */
+export const isAnswered = (active: Active, answered: Answered, resets: Resets, tuning: Tuning): boolean => {
+  const context = gating(active.context)
+  const hit = askingPace(active)
+  const past = hit === null ? undefined : answered.pace[hit.window]
+
+  return (
+    (context === undefined || context === answered.context) &&
+    (hit === null ||
+      (past !== undefined &&
+        isSameReset(past.resetAt, resets[hit.window], tuning) &&
+        STEEPNESS.indexOf(hit.level.name) <= STEEPNESS.indexOf(past.level)))
+  )
+}
+
+/** The answers after `Continue` at the levels that asked. */
+export const answer = (active: Active, answered: Answered, resets: Resets, tuning: Tuning): Answered => {
+  const hit = askingPace(active)
+
+  return {
+    context: gating(active.context) ?? null,
+    pace:
+      hit === null || isAnswered({ context: null, pace: hit }, answered, resets, tuning)
+        ? answered.pace
+        : { ...answered.pace, [hit.window]: { level: hit.level.name, resetAt: resets[hit.window] } },
+  }
+}
 
 /** Whether an action is at least as severe as another. */
 export const atLeast = (action: Action, floor: Action): boolean =>
@@ -198,9 +237,9 @@ const label = (hit: Hit): string =>
     ? `context ${hit.level.name} ${hit.value}%`
     : `${hit.window} pace ${hit.level.name} ${signed(hit.value)}`
 
-/** The sentence headroom shows and hands to the model for one level, with the run-out time on pace lines. */
+/** The sentence know-your-limits shows and hands to the model for one level, with the run-out time on pace lines. */
 export const line = (hit: Hit, out?: string): string => {
   const until = hit.ladder === 'pace' && out !== undefined ? `, out in ${out}` : ''
 
-  return `headroom: ${label(hit)}${until}: ${ADVICE[hit.ladder][hit.level.name] ?? ''}`
+  return `know-your-limits: ${label(hit)}${until}: ${ADVICE[hit.ladder][hit.level.name] ?? ''}`
 }

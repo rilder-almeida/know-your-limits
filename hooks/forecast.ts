@@ -7,9 +7,6 @@ const MIN = 60_000
 /** A number written with at least two digits, a leading zero below ten. */
 export const two = (value: number): string => String(value).padStart(2, '0')
 
-/** Whether two reset times sit close enough to name the same window. */
-export const isSameReset = (a: number, b: number, tuning: Tuning): boolean => Math.abs(a - b) <= tuning.jitter
-
 /** One window's projected use at its reset, its rate in percent per millisecond and the milliseconds until it runs out, or null when it lasts to its reset. */
 export type Projection = { atReset: number; rate: number; outIn: number | null }
 

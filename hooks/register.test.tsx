@@ -77,6 +77,7 @@ type Simulated =
   | 'ui.log'
   | 'classic.PostToolUse'
   | 'prompt.submit'
+  | 'session.load'
   | 'tool.call'
   | 'agent.list'
   | 'agent.report'
@@ -90,7 +91,9 @@ type World = { files?: Files; stored?: Record<string, unknown>; env?: Record<str
 
 const HOME_DIR = '/home/person'
 
-const STATUS = 'mcp__headroom__headroom_status'
+const STATUS = 'mcp__know-your-limits__know_your_limits_status'
+
+const SWAPPED = 'the kit answers no swap'
 
 const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = {}) => {
   const clock = mock.clock(on, { now: NOW })
@@ -134,7 +137,7 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
   on('session.id', over['session.id'] ?? (() => ({ value: 'sess-1' })))
   on('session.cwd', over['session.cwd'] ?? (() => ({ value: '/work' })))
   on('session.surfaces', over['session.surfaces'] ?? (() => ({ value: ['terminal'] })))
-  on('command.register', over['command.register'] ?? (() => ({ value: { command: 'headroom' } })))
+  on('command.register', over['command.register'] ?? (() => ({ value: { command: 'know-your-limits' } })))
   on('tool.register', ($, e, next) => {
     tools.push(e)
 
@@ -162,6 +165,7 @@ const simulate = async ($: Engine, on: On, over: Overrides = {}, world: World = 
       }),
   )
   on('classic.PostToolUse', over['classic.PostToolUse'] ?? (() => ({})))
+  on('session.load', over['session.load'] ?? (() => ({ skip: SWAPPED })))
   on('prompt.submit', over['prompt.submit'] ?? ((_, e) => ({ text: e.text })))
   on('tool.call', over['tool.call'] ?? (() => ({ result: {} })))
   on('agent.list', over['agent.list'] ?? (() => ({ value: [] })))
@@ -193,7 +197,7 @@ const UNPLACED: Hook<'ui.open'> = () => ({ value: { isPlaced: false, reason: 'no
 
 const run = ($: Engine) =>
   $.command.run({
-    command: 'headroom',
+    command: 'know-your-limits',
     args: '',
     origin: { kind: 'composer' },
     presentation: { isFullscreen: false, columns: 80 },
@@ -225,7 +229,7 @@ test('the command says why pace is missing', async ($, on) => {
 
   const { text } = await run($)
 
-  expect(text).toContain('context  10%  ok <45%')
+  expect(text).toContain('context  10%  ok <35%')
   expect(text).toContain('no rate-limit windows (no subscription)')
 })
 
@@ -263,7 +267,7 @@ test('[Success] When: the command answers as text ; Should: end with the auto-co
       name: '[Fail] When: the breakdown read fails ; Should: give the report alone and log it',
       usage: { deny: 'breakdown down' },
       text: REPORT_10,
-      logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
+      logs: ['know-your-limits: the context breakdown could not be read: HooksError: know-your-limits: $.session.usage: breakdown down'],
     },
   ] satisfies { name: string; usage: ReturnType<Hook<'session.usage'>>; text: string; logs: string[] }[]) {
     const seen = logs.length
@@ -271,12 +275,12 @@ test('[Success] When: the command answers as text ; Should: end with the auto-co
     world.usage = row.usage
 
     expect((await run($)).text, row.name).toBe(row.text)
-    expect(about(logs.slice(seen), ['headroom: the context breakdown']), row.name).toEqual(row.logs)
+    expect(about(logs.slice(seen), ['know-your-limits: the context breakdown']), row.name).toEqual(row.logs)
   }
 })
 
 const BAND = {
-  plugin: 'headroom',
+  plugin: 'know-your-limits',
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,
@@ -306,7 +310,7 @@ const harness = async ($: Engine, on: On, over: Overrides = {}, world: World = {
 
     return <Text>engine</Text>
   })
-  const { logs, opens, closes, store } = await simulate(
+  const { logs, opens, closes, store, clock } = await simulate(
     $,
     on,
     {
@@ -323,12 +327,12 @@ const harness = async ($: Engine, on: On, over: Overrides = {}, world: World = {
   const measure = (percent: number | undefined, rateLimits: SessionRateLimit[] = []) =>
     $.session.measure({ context: { window: 1_000_000, percent }, rateLimits, changed: ['context'] })
 
-  return { toasts, contexts, logs, measure, opens, closes, store }
+  return { toasts, contexts, logs, measure, opens, closes, store, clock }
 }
 
-const WARM_50 = 'headroom: context warm 50%: consider a fresh session at the next natural stop point'
+const WARM_50 = 'know-your-limits: context warm 50%: consider a fresh session at the next natural stop point'
 
-test('headroom shows no toast', async ($, on) => {
+test('know-your-limits shows no toast', async ($, on) => {
   const { toasts, measure } = await harness($, on)
 
   await measure(50)
@@ -354,7 +358,7 @@ test('[Success] When: two prompts follow one level change ; Should: give the lev
   await submit($, 'hi')
   await submit($, 'again')
 
-  expect(contexts).toEqual([[WARM_50], ['headroom: now context 50% (warm, hot at 65%)']])
+  expect(contexts).toEqual([[WARM_50], ['know-your-limits: now context 50% (warm, hot at 65%)']])
 })
 
 test('a finished tool refreshes the level mid-turn', async ($, on) => {
@@ -415,7 +419,7 @@ test('[Success] When: the first load of the stored levels fails and the second w
   const second = await toolResult($, 't2')
 
   expect(logs.filter(text => text.includes('its stored levels could not load') && text.includes('disk busy'))).toHaveLength(1)
-  expect(first.additionalContext).toEqual(['headroom: now context 50% (warm, hot at 65%)'])
+  expect(first.additionalContext).toEqual(['know-your-limits: now context 50% (warm, hot at 65%)'])
   expect(second.additionalContext).toEqual([WARM_50])
 })
 
@@ -465,7 +469,7 @@ test('[Success] When: a window moves ; Should: store the burst samples only then
   expect(samples).toHaveLength(3)
 })
 
-test('a burst tells the model when it lights, keeps quiet in its pause, and tells again when worse', async ($, on) => {
+test('a burst tells the model when it lights, keeps quiet in its pause, and tells again when worse', { options: { context_warm_at: 45 } }, async ($, on) => {
   const fill = { now: 30 }
   on('ui.toast', () => ({ value: undefined }))
   const { clock } = await simulate($, on, {
@@ -492,13 +496,13 @@ test('a burst tells the model when it lights, keeps quiet in its pause, and tell
 
   expect(notes).toEqual([
     undefined,
-    ['headroom: context burst, up 11% in the last 1 tool call'],
+    ['know-your-limits: context burst, up 11% in the last 1 tool call'],
     undefined,
     undefined,
     undefined,
     undefined,
     [
-      'headroom: context warm 45%: consider a fresh session at the next natural stop point\nheadroom: context burst, up 25% in the last 4 tool calls',
+      'know-your-limits: context warm 45%: consider a fresh session at the next natural stop point\nknow-your-limits: context burst, up 25% in the last 4 tool calls',
     ],
   ])
 })
@@ -516,7 +520,7 @@ test('[Success] When: a tool result took the level line ; Should: give the next 
   await submit($, 'hi')
 
   expect(after.additionalContext).toEqual([WARM_50])
-  expect(contexts).toEqual([['headroom: now context 50% (warm, hot at 65%)']])
+  expect(contexts).toEqual([['know-your-limits: now context 50% (warm, hot at 65%)']])
 })
 
 test('[Success] When: the context falls back to ok ; Should: tell the model once', async ($, on) => {
@@ -528,10 +532,10 @@ test('[Success] When: the context falls back to ok ; Should: tell the model once
   await submit($, 'again')
   await submit($, 'more')
 
-  expect(contexts).toEqual([[WARM_50], ['headroom: context back to ok, 10%'], undefined])
+  expect(contexts).toEqual([[WARM_50], ['know-your-limits: context back to ok, 10%'], undefined])
 })
 
-const HOT_67 = 'headroom: context hot 67%: finish the current piece only, then start a fresh session'
+const HOT_67 = 'know-your-limits: context hot 67%: finish the current piece only, then start a fresh session'
 
 test('every change into alert reaches the model', async ($, on) => {
   const { contexts, measure } = await harness($, on)
@@ -561,7 +565,7 @@ test('a pace line carries its run-out time', async ($, on) => {
   await measure(10, [{ kind: 'five_hour', percentUsed: 62, resetsAt: resetIn(2.5 * HOUR) }])
   await submit($, 'hi')
 
-  expect(contexts).toEqual([['headroom: 5h pace hot +63%, out in 1h31: show the pace and ask before starting long work']])
+  expect(contexts).toEqual([['know-your-limits: 5h pace hot +63%, out in 1h31: show the pace and ask before starting long work']])
 })
 
 test('[Success] When: a reading arrives ; Should: write the burst samples and no forecast key', async ($, on) => {
@@ -594,7 +598,7 @@ test('a jump to full is one transition', async ($, on) => {
   await measure(80)
   await submit($, 'hi')
 
-  expect(contexts).toEqual([['headroom: context full 80%: stop now and start a fresh session']])
+  expect(contexts).toEqual([['know-your-limits: context full 80%: stop now and start a fresh session']])
 })
 
 test('no reading, no level', async ($, on) => {
@@ -623,19 +627,51 @@ test('[Success] When: the band is narrower than the compact row ; Should: cut th
   const { measure } = await harness($, on)
 
   await measure(10)
-  const band = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 6 } })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 12 } })
 
   expect(await band.find({ type: 'Text', text: '●…' })).toBeDefined()
   expect(await band.find({ type: 'Text', text: '●○○○' })).toBeUndefined()
   await band.unmount()
 })
 
+test('[Success] When: the band is 6 columns wide ; Should: draw the button with no error', async ($, on) => {
+  const { measure, logs } = await harness($, on)
+
+  await measure(10)
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 6 } })
+
+  expect((await band.find({ key: 'panel' }))?.props.label).toBe('[details]')
+  expect(about(logs, ['know-your-limits:'])).toEqual([])
+  await band.unmount()
+})
+
+describe('the color of the button', () => {
+  for (const row of [
+    { name: '[Success] When: the panel is closed with the context full ; Should: color [details] as an error', presses: 0, label: '[details]' },
+    { name: '[Success] When: the panel is open with the context full ; Should: color [close] as an error', presses: 1, label: '[close]' },
+  ]) {
+    test(row.name, async ($, on) => {
+      const { measure } = await harness($, on)
+
+      await measure(80)
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+      for (let i = 0; i < row.presses; i += 1) {
+        await band.press({ key: 'panel' })
+      }
+
+      expect((await band.find({ type: 'Text', text: row.label }))?.props.color).toBe('error')
+      await band.unmount()
+    })
+  }
+})
+
 const PANE = {
-  plugin: 'headroom',
+  plugin: 'know-your-limits',
   component: 'Pane',
-  requestId: 'headroom',
+  requestId: 'know-your-limits',
   props: {
-    title: 'headroom',
+    title: 'know-your-limits',
     isFocused: true,
     bodyColumns: 80,
     placement: 'inline',
@@ -644,7 +680,7 @@ const PANE = {
   },
 } as const
 
-const OPEN_ARGS = { id: 'headroom', title: 'headroom', focus: true, closeOnEscape: true }
+const OPEN_ARGS = { id: 'know-your-limits', title: 'know-your-limits', focus: true, closeOnEscape: true }
 
 const usedRow = (id: ContextCategory['id'], tokens: number): ContextCategory => ({ id, name: id ?? 'other', tokens, color: 'inactive', isDeferred: false, kind: 'used' })
 
@@ -672,90 +708,90 @@ const PROBE: SessionContextBreakdown = {
 
 const PROBE_OFF: SessionContextBreakdown = { ...PROBE, isAutoCompactEnabled: false }
 
-const HINT = 'auto-compact is on: headroom works best with it off, see /config'
+const HINT = 'auto-compact is on: know-your-limits works best with it off, see /config'
 
-const REPORT_10 = 'context  10%  ok <45%\nno rate-limit windows (no subscription)\n\nContext is ok at 10%.'
+const REPORT_10 = 'context  10%  ok <35%\nno rate-limit windows (no subscription)\n\nContext is ok at 10%.'
 
 const labelOf = async (ui: Pick<Mounted, 'find'>, key: string): Promise<unknown> => (await ui.find({ key }))?.props.label
 
 describe('the panel', () => {
-  test('[Success] When: [+] is pressed ; Should: open the pane with focus and read [-]', async ($, on) => {
+  test('[Success] When: [details] is pressed ; Should: open the pane with focus and read [close]', async ($, on) => {
     const { measure, opens } = await harness($, on)
 
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.press({ key: 'panel' })
 
-    expect(await labelOf(band, 'panel')).toBe('[-]')
+    expect(await labelOf(band, 'panel')).toBe('[close]')
     expect(opens).toEqual([OPEN_ARGS])
     await band.unmount()
   })
 
-  test('[Success] When: [-] is pressed ; Should: close the pane and read [+]', async ($, on) => {
+  test('[Success] When: [close] is pressed ; Should: close the pane and read [details]', async ($, on) => {
     const { measure, closes } = await harness($, on)
 
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.press({ key: 'panel' })
     await band.press({ key: 'panel' })
 
-    expect(closes).toEqual([{ id: 'headroom', origin: { kind: 'plugin' } }])
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(closes).toEqual([{ id: 'know-your-limits', origin: { kind: 'plugin' } }])
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.unmount()
   })
 
-  test('[Success] When: the pane is closed and [+] is pressed again ; Should: open it again and read [-]', async ($, on) => {
+  test('[Success] When: the pane is closed and [details] is pressed again ; Should: open it again and read [close]', async ($, on) => {
     const { measure, opens } = await harness($, on)
 
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.press({ key: 'panel' })
     await band.press({ key: 'panel' })
     const closed = await labelOf(band, 'panel')
 
     await band.press({ key: 'panel' })
 
-    expect([closed, await labelOf(band, 'panel'), opens.length]).toEqual(['[+]', '[-]', 2])
+    expect([closed, await labelOf(band, 'panel'), opens.length]).toEqual(['[details]', '[close]', 2])
     await band.unmount()
   })
 
-  test('[Fail] When: the close of [-] is refused ; Should: log it and keep [-]', async ($, on) => {
+  test('[Fail] When: the close of [close] is refused ; Should: log it and keep [close]', async ($, on) => {
     const { measure, logs } = await harness($, on, { 'ui.close': () => ({ deny: 'held' }) })
 
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.press({ key: 'panel' })
     await band.press({ key: 'panel' })
 
-    expect(await labelOf(band, 'panel')).toBe('[-]')
-    expect(about(logs, ['headroom: the panel'])).toEqual(['headroom: the panel could not close: HooksError: headroom: $.ui.close: held'])
+    expect(await labelOf(band, 'panel')).toBe('[close]')
+    expect(about(logs, ['know-your-limits: the panel'])).toEqual(['know-your-limits: the panel could not close: HooksError: know-your-limits: $.ui.close: held'])
     await band.unmount()
   })
 
-  test('[Success] When: [-] is pressed and the engine still lists the pane after the close ; Should: keep [-]', async ($, on) => {
+  test('[Success] When: [close] is pressed and the engine still lists the pane after the close ; Should: keep [close]', async ($, on) => {
     const { measure, closes } = await harness($, on, {
-      'ui.panes': () => ({ value: [{ id: 'headroom', title: 'headroom', isShown: true, isFocused: false, isPlaced: true }] }),
+      'ui.panes': () => ({ value: [{ id: 'know-your-limits', title: 'know-your-limits', isShown: true, isFocused: false, isPlaced: true }] }),
     })
 
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[-]')
+    expect(await labelOf(band, 'panel')).toBe('[close]')
     await band.press({ key: 'panel' })
 
-    expect([closes.length, await labelOf(band, 'panel')]).toEqual([1, '[-]'])
+    expect([closes.length, await labelOf(band, 'panel')]).toEqual([1, '[close]'])
     await band.unmount()
   })
 
-  test('[Fail] When: the open panes cannot be read after the close of [-] ; Should: log it and keep [-]', async ($, on) => {
+  test('[Fail] When: the open panes cannot be read after the close of [close] ; Should: log it and keep [close]', async ($, on) => {
     const { measure, logs } = await harness($, on, { 'ui.panes': () => ({ deny: 'panes down' }) })
 
     await measure(10)
@@ -766,22 +802,22 @@ describe('the panel', () => {
 
     await band.press({ key: 'panel' })
 
-    expect(await labelOf(band, 'panel')).toBe('[-]')
-    expect(about(logs.slice(seen), ['headroom: the open panes'])).toEqual(['headroom: the open panes could not be read: HooksError: headroom: $.ui.panes: panes down'])
+    expect(await labelOf(band, 'panel')).toBe('[close]')
+    expect(about(logs.slice(seen), ['know-your-limits: the open panes'])).toEqual(['know-your-limits: the open panes could not be read: HooksError: know-your-limits: $.ui.panes: panes down'])
     await band.unmount()
   })
 
-  test('[Fail] When: the open of [+] is refused ; Should: log it and keep [+]', async ($, on) => {
+  test('[Fail] When: the open of [details] is refused ; Should: log it and keep [details]', async ($, on) => {
     const { measure, logs } = await harness($, on, { 'ui.open': () => ({ deny: 'no seat' }) })
 
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.press({ key: 'panel' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
-    expect(about(logs, ['headroom: the panel'])).toEqual(['headroom: the panel could not open: HooksError: headroom: $.ui.open: no seat'])
+    expect(await labelOf(band, 'panel')).toBe('[details]')
+    expect(about(logs, ['know-your-limits: the panel'])).toEqual(['know-your-limits: the panel could not open: HooksError: know-your-limits: $.ui.open: no seat'])
     await band.unmount()
   })
 
@@ -794,31 +830,31 @@ describe('the panel', () => {
 
     for (const row of [
       {
-        name: '[Success] When: the mod reloads while the pane is open ; Should: read [-]',
-        panes: { value: [{ id: 'headroom', title: 'headroom', isShown: true, isFocused: false, isPlaced: true }] },
-        label: '[-]',
+        name: '[Success] When: the mod reloads while the pane is open ; Should: read [close]',
+        panes: { value: [{ id: 'know-your-limits', title: 'know-your-limits', isShown: true, isFocused: false, isPlaced: true }] },
+        label: '[close]',
         logs: [],
       },
       {
-        name: '[Success] When: the mod reloads while the pane is open but not placed ; Should: read [-]',
-        panes: { value: [{ id: 'headroom', title: 'headroom', isShown: false, isFocused: false, isPlaced: false }] },
-        label: '[-]',
+        name: '[Success] When: the mod reloads while the pane is open but not placed ; Should: read [close]',
+        panes: { value: [{ id: 'know-your-limits', title: 'know-your-limits', isShown: false, isFocused: false, isPlaced: false }] },
+        label: '[close]',
         logs: [],
       },
       {
-        name: '[Success] When: the mod reloads with only another pane open ; Should: read [+]',
+        name: '[Success] When: the mod reloads with only another pane open ; Should: read [details]',
         panes: { value: [{ id: 'other', title: 'other', isShown: true, isFocused: false, isPlaced: true }] },
-        label: '[+]',
+        label: '[details]',
         logs: [],
       },
       {
-        name: '[Fail] When: the open panes cannot be read at a reload ; Should: log it and read [+]',
+        name: '[Fail] When: the open panes cannot be read at a reload ; Should: log it and read [details]',
         panes: { deny: 'panes down' },
-        label: '[+]',
-        logs: ['headroom: the open panes could not be read: HooksError: headroom: $.ui.panes: panes down'],
+        label: '[details]',
+        logs: ['know-your-limits: the open panes could not be read: HooksError: know-your-limits: $.ui.panes: panes down'],
       },
     ] satisfies { name: string; panes: ReturnType<Hook<'ui.panes'>>; label: string; logs: string[] }[]) {
-      world.panes = { value: [{ id: 'headroom', title: 'headroom', isShown: true, isFocused: false, isPlaced: true }] }
+      world.panes = { value: [{ id: 'know-your-limits', title: 'know-your-limits', isShown: true, isFocused: false, isPlaced: true }] }
       await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
       const seen = logs.length
 
@@ -826,13 +862,13 @@ describe('the panel', () => {
       await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
       expect(await labelOf(band, 'panel'), row.name).toBe(row.label)
-      expect(about(logs.slice(seen), ['headroom: the open panes']), row.name).toEqual(row.logs)
+      expect(about(logs.slice(seen), ['know-your-limits: the open panes']), row.name).toEqual(row.logs)
     }
 
     await band.unmount()
   })
 
-  test('[Success] When: /headroom runs ; Should: open the pane and answer by where it sits', async ($, on) => {
+  test('[Success] When: /know-your-limits runs ; Should: open the pane and answer by where it sits', async ($, on) => {
     const world: { open: ReturnType<Hook<'ui.open'>> } = { open: { value: { isPlaced: true } } }
     const { measure, logs, opens } = await harness($, on, { 'ui.open': () => world.open })
 
@@ -844,22 +880,22 @@ describe('the panel', () => {
         name: '[Success] When: the pane is placed ; Should: answer nothing and log nothing',
         open: { value: { isPlaced: true } },
         result: {},
-        label: '[-]',
+        label: '[close]',
         logs: [],
       },
       {
         name: '[Success] When: the pane is open but not placed ; Should: answer the report',
         open: { value: { isPlaced: false, reason: 'no-surface' } },
         result: { text: REPORT_10, isTextDisplayOnly: true },
-        label: '[-]',
+        label: '[close]',
         logs: [],
       },
       {
         name: '[Fail] When: the open is refused ; Should: answer the report and log it',
         open: { deny: 'no seat' },
         result: { text: REPORT_10, isTextDisplayOnly: true },
-        label: '[+]',
-        logs: ['headroom: the panel could not open: HooksError: headroom: $.ui.open: no seat'],
+        label: '[details]',
+        logs: ['know-your-limits: the panel could not open: HooksError: know-your-limits: $.ui.open: no seat'],
       },
     ] satisfies { name: string; open: ReturnType<Hook<'ui.open'>>; result: Awaited<ReturnType<typeof run>>; label: string; logs: string[] }[]) {
       await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
@@ -870,7 +906,7 @@ describe('the panel', () => {
       expect(await run($), row.name).toEqual(row.result)
       expect(opens.slice(seen.opens), row.name).toEqual([OPEN_ARGS])
       expect(await labelOf(band, 'panel'), row.name).toBe(row.label)
-      expect(about(logs.slice(seen.logs), ['headroom: the panel']), row.name).toEqual(row.logs)
+      expect(about(logs.slice(seen.logs), ['know-your-limits: the panel']), row.name).toEqual(row.logs)
     }
 
     await band.unmount()
@@ -889,7 +925,7 @@ describe('the panel', () => {
 
     expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▾ summary', '▾ help'])
     expect([store.summary, store.help]).toEqual([true, true])
-    expect(texts[0]).toBe('headroom')
+    expect(texts[0]).toBe('know-your-limits')
     expect(texts.indexOf('help                       [h]')).toBeLessThan(texts.indexOf('this session'))
     expect(texts.indexOf('this session')).toBeLessThan(texts.indexOf('Context is ok at 10%.'))
     expect(texts.indexOf('help                       [h]')).toBeGreaterThan(0)
@@ -920,15 +956,15 @@ describe('the panel', () => {
     expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')]).toEqual(['▸ summary', '▸ help'])
 
     for (const row of [
-      { name: '[Fail] When: the summary cannot be stored ; Should: log it and keep the summary open', key: 'summary', label: '▾ summary', log: 'headroom: the summary section could not be stored: HooksError: headroom: $.store.set: disk full' },
-      { name: '[Fail] When: the help cannot be stored ; Should: log it and keep the help open', key: 'help', label: '▾ help', log: 'headroom: the help section could not be stored: HooksError: headroom: $.store.set: disk full' },
+      { name: '[Fail] When: the summary cannot be stored ; Should: log it and keep the summary open', key: 'summary', label: '▾ summary', log: 'know-your-limits: the summary section could not be stored: HooksError: know-your-limits: $.store.set: disk full' },
+      { name: '[Fail] When: the help cannot be stored ; Should: log it and keep the help open', key: 'help', label: '▾ help', log: 'know-your-limits: the help section could not be stored: HooksError: know-your-limits: $.store.set: disk full' },
     ]) {
       const seen = logs.length
 
       await pane.press({ key: row.key })
 
       expect(await labelOf(pane, row.key), row.name).toBe(row.label)
-      expect(about(logs.slice(seen), ['headroom: the']), row.name).toEqual([row.log])
+      expect(about(logs.slice(seen), ['know-your-limits: the']), row.name).toEqual([row.log])
     }
 
     await pane.unmount()
@@ -948,7 +984,7 @@ describe('the panel', () => {
         stored: { help: true },
         refused: ['summary', 'help'],
         labels: ['▾ summary', '▸ help'],
-        logs: ['headroom: the summary section could not be read: HooksError: headroom: $.store.get: store down', 'headroom: the help section could not be read: HooksError: headroom: $.store.get: store down'],
+        logs: ['know-your-limits: the summary section could not be read: HooksError: know-your-limits: $.store.get: store down', 'know-your-limits: the help section could not be read: HooksError: know-your-limits: $.store.get: store down'],
       },
       { name: '[Success] When: summary is stored closed and help open ; Should: close the summary and open the help', stored: { summary: false, help: true }, refused: [], labels: ['▸ summary', '▾ help'], logs: [] },
       { name: '[Success] When: help is stored open ; Should: open the help only', stored: { help: true }, refused: [], labels: ['▸ summary', '▾ help'], logs: [] },
@@ -961,7 +997,7 @@ describe('the panel', () => {
       await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
       expect([await labelOf(pane, 'summary'), await labelOf(pane, 'help')], row.name).toEqual(row.labels)
-      expect(about(logs.slice(seen), ['headroom: the summary', 'headroom: the help']), row.name).toEqual(row.logs)
+      expect(about(logs.slice(seen), ['know-your-limits: the summary', 'know-your-limits: the help']), row.name).toEqual(row.logs)
     }
 
     await pane.unmount()
@@ -989,7 +1025,7 @@ describe('the panel', () => {
     const boldOf = async (ui: Pick<Mounted, 'findAll'>) => (await ui.findAll({ type: 'Text' })).filter(one => one.props.bold === true).map(one => one.text.trimEnd())
 
     expect(await boldOf(band)).toEqual([])
-    expect(await boldOf(pane)).toEqual(['headroom', 'help                       [h]', 'bar', 'card', 'row', 'marks', 'levels', 'keys', 'settings', 'this session'])
+    expect(await boldOf(pane)).toEqual(['know-your-limits', 'help                       [h]', 'bar', 'card', 'row', 'marks', 'levels', 'keys', 'settings', 'this session'])
     await pane.unmount()
     await band.unmount()
   })
@@ -1011,9 +1047,9 @@ describe('the panel', () => {
     await measure(10)
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text.trimEnd())
-    const last = texts.indexOf('/config  rows named headroom')
+    const last = texts.indexOf('/config  rows of this mod')
 
-    expect(texts.slice(last, last + 5)).toEqual(['/config  rows named headroom', '/config', '  rows named headroom', '', 'this session'])
+    expect(texts.slice(last, last + 5)).toEqual(['/config  rows of this mod', '/config', '  rows of this mod', '', 'this session'])
     await pane.unmount()
   })
 
@@ -1024,7 +1060,7 @@ describe('the panel', () => {
     const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
     const texts = (await pane.findAll({ type: 'Text' })).map(one => one.text.trimEnd())
 
-    expect(texts.slice(0, 3)).toEqual(['headroom', 'this session', 'this session'])
+    expect(texts.slice(0, 3)).toEqual(['know-your-limits', 'this session', 'this session'])
     await pane.unmount()
   })
 
@@ -1059,7 +1095,7 @@ describe('the panel', () => {
         usage: { deny: 'breakdown down' },
         fresh: 'fresh     n/a',
         hint: undefined,
-        logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
+        logs: ['know-your-limits: the context breakdown could not be read: HooksError: know-your-limits: $.session.usage: breakdown down'],
       },
     ] satisfies { name: string; usage: ReturnType<Hook<'session.usage'>>; fresh: string; hint: string | undefined; logs: string[] }[]) {
       const seen = logs.length
@@ -1069,7 +1105,7 @@ describe('the panel', () => {
 
       expect((await pane.find({ type: 'Text', text: /^fresh/ }))?.text.trimEnd(), row.name).toBe(row.fresh)
       expect((await pane.find({ type: 'Text', text: /^auto-compact/ }))?.text.trimEnd(), row.name).toBe(row.hint)
-      expect(about(logs.slice(seen), ['headroom: the context breakdown']), row.name).toEqual(row.logs)
+      expect(about(logs.slice(seen), ['know-your-limits: the context breakdown']), row.name).toEqual(row.logs)
       await pane.unmount()
     }
   })
@@ -1080,11 +1116,11 @@ describe('the panel', () => {
     await measure(10)
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
-    expect(await labelOf(band, 'panel')).toBe('[+]')
+    expect(await labelOf(band, 'panel')).toBe('[details]')
     await band.press({ key: 'panel' })
 
     expect(await band.find({ type: 'Text', text: /^level/ })).toBeUndefined()
-    expect(await band.find({ type: 'Text', text: 'headroom' })).toBeUndefined()
+    expect(await band.find({ type: 'Text', text: 'know-your-limits' })).toBeUndefined()
     expect(await band.find({ type: 'Text', text: 'Context is ok at 10%.' })).toBeUndefined()
     expect(await band.find({ type: 'Text', text: '●○○○' })).toBeDefined()
     await band.unmount()
@@ -1101,20 +1137,21 @@ test('the band yields to a survey', async ($, on) => {
   await band.unmount()
 })
 
-const LIMIT_80 = 'headroom: context full 80%: stop now and start a fresh session'
+const LIMIT_80 = 'know-your-limits: context full 80%: stop now and start a fresh session'
 
 const gate = async (
   $: Engine,
   on: On,
   answers: (string | Promise<string>)[] = [],
   surfaces: RenderSurface[] | 'broken' = ['terminal'],
+  over: Overrides = {},
 ) => {
   const asked: string[] = []
   const labels: string[] = []
   const ran: string[] = []
 
   on('ui.toast', () => ({ value: undefined }))
-  const { logs } = await simulate(
+  const { logs, clock } = await simulate(
     $,
     on,
     {
@@ -1141,6 +1178,7 @@ const gate = async (
 
         return { value: surfaces }
       },
+      ...over,
     },
     { start: { cwd: '/', surface: surfaces === 'broken' ? 'terminal' : surfaces[0] ?? null, isInteractive: false } },
   )
@@ -1150,7 +1188,7 @@ const gate = async (
   const call = (id: string, agentId?: string) =>
     $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: id, agentId })
 
-  return { asked, labels, ran, logs, measure, call }
+  return { asked, labels, ran, logs, measure, call, clock }
 }
 
 test('ask confirms once per level', async ($, on) => {
@@ -1341,7 +1379,7 @@ const timer = async ($: Engine, on: On, setup: TimerSetup = {}) => {
   return { toasts, prompts, clock, logs, measure, restart }
 }
 
-test('[Success] When: the 5h window passes wake_at ; Should: arm the timer and wake at the reset', async ($, on) => {
+test('[Success] When: the 5h window passes wake_at ; Should: arm the timer and wake at the reset', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, toasts, clock, measure } = await timer($, on)
 
   await measure(80, resetIn(HOUR))
@@ -1349,22 +1387,22 @@ test('[Success] When: the 5h window passes wake_at ; Should: arm the timer and w
 
   expect(prompts).toHaveLength(1)
   expect(prompts[0]).toContain('5h window reset')
-  expect(prompts[0]).toContain('context  20%  ok <45%')
+  expect(prompts[0]).toContain('context  20%  ok <35%')
   expect(toasts).toEqual([])
 })
 
-test('[Success] When: the timer wakes while auto-compact is on ; Should: send the reading with no auto-compact line', async ($, on) => {
+test('[Success] When: the timer wakes while auto-compact is on ; Should: send the reading with no auto-compact line', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on, { breakdown: PROBE })
 
   await measure(80, resetIn(HOUR))
   await clock.advance(HOUR + 60_000)
 
   expect(prompts).toHaveLength(1)
-  expect(prompts[0]).toContain('context  20%  ok <45%')
+  expect(prompts[0]).toContain('context  20%  ok <35%')
   expect(prompts[0]).not.toContain('auto-compact')
 })
 
-test('one timer per reset', async ($, on) => {
+test('one timer per reset', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on)
 
   await measure(80, resetIn(HOUR))
@@ -1383,7 +1421,7 @@ test('wake_at 0 never arms', { options: { wake_at: 0 } }, async ($, on) => {
   expect(prompts).toEqual([])
 })
 
-test('below wake_at never arms', async ($, on) => {
+test('below wake_at never arms', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on)
 
   await measure(74, resetIn(HOUR))
@@ -1395,7 +1433,7 @@ test('below wake_at never arms', async ($, on) => {
 const ARMED = resetIn(HOUR / 2)
 const HOT = [{ kind: 'five_hour', percentUsed: 80, resetsAt: ARMED }]
 
-test('[Success] When: a reload finds the timer armed ; Should: re-arm and wake once', async ($, on) => {
+test('[Success] When: a reload finds the timer armed ; Should: re-arm and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, { armed: { seed: { resetsAt: ARMED, used: 80 } }, windows: HOT })
 
   await clock.advance(HOUR / 2 + 60_000)
@@ -1403,7 +1441,7 @@ test('[Success] When: a reload finds the timer armed ; Should: re-arm and wake o
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: resetsAt moves 30 s later after arming ; Should: keep the armed timer and wake once', async ($, on) => {
+test('[Success] When: resetsAt moves 30 s later after arming ; Should: keep the armed timer and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const windows: SessionRateLimit[] = [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(HOUR) }]
   const { prompts, clock, measure } = await timer($, on, { windows })
 
@@ -1416,7 +1454,7 @@ test('[Success] When: resetsAt moves 30 s later after arming ; Should: keep the 
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: resetsAt moves 30 s earlier after arming ; Should: keep the armed timer and wake once', async ($, on) => {
+test('[Success] When: resetsAt moves 30 s earlier after arming ; Should: keep the armed timer and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const windows: SessionRateLimit[] = [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(HOUR) }]
   const { prompts, clock, measure } = await timer($, on, { windows })
 
@@ -1429,7 +1467,7 @@ test('[Success] When: resetsAt moves 30 s earlier after arming ; Should: keep th
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: resetsAt moves exactly reset_jitter_minutes later after arming ; Should: keep the armed timer and wake once', async ($, on) => {
+test('[Success] When: resetsAt moves exactly reset_jitter_minutes later after arming ; Should: keep the armed timer and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const windows: SessionRateLimit[] = [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(HOUR) }]
   const { prompts, clock, measure } = await timer($, on, { windows })
 
@@ -1442,7 +1480,7 @@ test('[Success] When: resetsAt moves exactly reset_jitter_minutes later after ar
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: resetsAt moves more than reset_jitter_minutes ; Should: re-arm for the new reset', async ($, on) => {
+test('[Success] When: resetsAt moves more than reset_jitter_minutes ; Should: re-arm for the new reset', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on)
   const moved = HOUR + 6 * 60_000
 
@@ -1454,7 +1492,7 @@ test('[Success] When: resetsAt moves more than reset_jitter_minutes ; Should: re
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: a reload sees the armed reset moved within the jitter ; Should: stay armed and wake once', async ($, on) => {
+test('[Success] When: a reload sees the armed reset moved within the jitter ; Should: stay armed and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: ARMED, used: 80 } },
     windows: [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(HOUR / 2 + 30_000) }],
@@ -1465,7 +1503,7 @@ test('[Success] When: a reload sees the armed reset moved within the jitter ; Sh
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: a reload comes after the armed time but before a later reset within the jitter ; Should: stay armed and wake once after the real reset', async ($, on) => {
+test('[Success] When: a reload comes after the armed time but before a later reset within the jitter ; Should: stay armed and wake once after the real reset', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: resetIn(-30_000), used: 80 } },
     windows: [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(2 * 60_000) }],
@@ -1477,7 +1515,7 @@ test('[Success] When: a reload comes after the armed time but before a later res
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: a reload comes before the armed time and after an earlier reset within the jitter ; Should: stay armed and wake once', async ($, on) => {
+test('[Success] When: a reload comes before the armed time and after an earlier reset within the jitter ; Should: stay armed and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: resetIn(30_000), used: 80 } },
     windows: [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(-30_000) }],
@@ -1489,7 +1527,7 @@ test('[Success] When: a reload comes before the armed time and after an earlier 
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: the usage read fails inside the wake ; Should: let the next reading arm the timer again', async ($, on) => {
+test('[Success] When: the usage read fails inside the wake ; Should: let the next reading arm the timer again', { options: { wake_at: 75 } }, async ($, on) => {
   const down = { now: false }
   const { prompts, clock, logs, measure } = await timer($, on, { down })
 
@@ -1505,7 +1543,7 @@ test('[Success] When: the usage read fails inside the wake ; Should: let the nex
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: the timer fires while the current reset is the same reset and still ahead ; Should: re-arm for it and send no prompt yet', async ($, on) => {
+test('[Success] When: the timer fires while the current reset is the same reset and still ahead ; Should: re-arm for it and send no prompt yet', { options: { wake_at: 75 } }, async ($, on) => {
   const windows: SessionRateLimit[] = [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(HOUR) }]
   const { prompts, clock, measure } = await timer($, on, { windows })
 
@@ -1567,8 +1605,53 @@ test('an answer to an old level does not decide a new one', async ($, on) => {
   expect(ran).toEqual(['a'])
 })
 
-test('a typed answer lets the call run and asks again', async ($, on) => {
-  const { asked, ran, measure, call } = await gate($, on, ['maybe later', 'Continue'])
+const heldBy = (text: string) => `know-your-limits: this call did not run. The person answered: ${text}`
+
+test('[Success] When: the person types another answer ; Should: hold the call, give Claude the text and ask again at the next one', async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, ['  maybe later  ', 'Continue'])
+
+  await measure(80)
+  const first = await call('a')
+  await call('b')
+  await call('c')
+
+  expect(first.deny).toBe(heldBy('maybe later'))
+  expect(asked).toHaveLength(2)
+  expect(ran).toEqual(['b', 'c'])
+})
+
+test('[Success] When: two calls wait on a question that gets a typed text ; Should: refuse both and ask once', async ($, on) => {
+  const open = deferred()
+  const { asked, ran, measure, call, clock } = await gate($, on, [open.promise])
+
+  await measure(80)
+  const waiting = [call('a'), call('b')]
+  await clock.advance(1)
+  open.resolve('stop')
+  const got = await Promise.all(waiting)
+
+  expect(got.map(one => one.deny)).toEqual([heldBy('stop'), heldBy('stop')])
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual([])
+})
+
+test('[Success] When: the level changes while the question is open and the person types a text ; Should: hold the call with the text', async ($, on) => {
+  const open = deferred()
+  const { asked, ran, measure, call, clock } = await gate($, on, [open.promise])
+
+  await measure(80)
+  const waiting = call('a')
+  await clock.advance(1)
+  await measure(80, OVERRUN)
+  open.resolve('commit first')
+
+  expect((await waiting).deny).toBe(heldBy('commit first'))
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual([])
+})
+
+test('[Success] When: the person answers with a blank text ; Should: run the call and ask again at the next one', async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, ['   ', 'Continue'])
 
   await measure(80)
   const first = await call('a')
@@ -1577,6 +1660,30 @@ test('a typed answer lets the call run and asks again', async ($, on) => {
   expect(first.deny).toBeUndefined()
   expect(asked).toHaveLength(2)
   expect(ran).toEqual(['a', 'b'])
+})
+
+test('[Success] When: an old question gets a typed text while a newer one is open ; Should: keep the newer question for the next call', async ($, on) => {
+  const old = deferred()
+  const newer = deferred()
+  const { asked, ran, measure, call, clock } = await gate($, on, [old.promise, newer.promise])
+
+  await measure(80)
+  const first = call('a')
+  await clock.advance(1)
+  await measure(80, OVERRUN)
+  const second = call('b')
+  await clock.advance(1)
+  old.resolve('stop')
+
+  expect((await first).deny).toBe(heldBy('stop'))
+
+  const third = call('c')
+  await clock.advance(1)
+  newer.resolve('Continue')
+  await Promise.all([second, third])
+
+  expect(asked).toHaveLength(2)
+  expect(ran.sort()).toEqual(['b', 'c'])
 })
 
 const STORED_LIMIT = {
@@ -1643,7 +1750,7 @@ test('a failing guard while block is on keeps tools blocked', { options: { pace_
   broken.now = true
   const got = await call('a')
 
-  expect(got.deny).toBe('headroom: its guard failed while block was on, so tools stay blocked. Try again, or run /plugin disable headroom.')
+  expect(got.deny).toBe('know-your-limits: its guard failed while block was on, so tools stay blocked. Try again, or run /plugin disable know-your-limits.')
   expect(ran).toEqual([])
 })
 
@@ -1679,7 +1786,16 @@ test('the command labels a young window by its length', async ($, on) => {
   expect(text).toContain('out ·')
 })
 
-test('a reset already past never arms', async ($, on) => {
+test('[Success] When: the 5h window stands at 99% with the defaults ; Should: arm no timer', async ($, on) => {
+  const { prompts, clock, measure } = await timer($, on)
+
+  await measure(99, resetIn(HOUR))
+  await clock.advance(HOUR + 60_000)
+
+  expect(prompts).toEqual([])
+})
+
+test('a reset already past never arms', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on)
 
   await measure(80, resetIn(-60_000))
@@ -1688,7 +1804,7 @@ test('a reset already past never arms', async ($, on) => {
   expect(prompts).toEqual([])
 })
 
-test('a failed wake is logged', async ($, on) => {
+test('a failed wake is logged', { options: { wake_at: 75 } }, async ($, on) => {
   const { clock, logs, measure } = await timer($, on, { submit: 'broken' })
 
   await measure(80, resetIn(HOUR))
@@ -1697,23 +1813,23 @@ test('a failed wake is logged', async ($, on) => {
   expect(logs.some(text => text.includes('wake failed'))).toBe(true)
 })
 
-test('[Success] When: the wake prompt enters ; Should: log no wake line', async ($, on) => {
+test('[Success] When: the wake prompt enters ; Should: log no wake line', { options: { wake_at: 75 } }, async ($, on) => {
   const { clock, logs, measure, prompts } = await timer($, on)
 
   await measure(80, resetIn(HOUR))
   await clock.advance(HOUR + 60_000)
 
   expect(prompts).toHaveLength(1)
-  expect(about(logs, ['headroom: wake'])).toEqual([])
+  expect(about(logs, ['know-your-limits: wake'])).toEqual([])
 })
 
-test('[Fail] When: the wake prompt is dropped ; Should: log the reason at debug', async ($, on) => {
+test('[Fail] When: the wake prompt is dropped ; Should: log the reason at debug', { options: { wake_at: 75 } }, async ($, on) => {
   const { clock, logs, measure } = await timer($, on, { submit: { drop: 'host gone' } })
 
   await measure(80, resetIn(HOUR))
   await clock.advance(HOUR + 60_000)
 
-  expect(about(logs, ['headroom: wake'])).toEqual(['headroom: wake dropped: host gone'])
+  expect(about(logs, ['know-your-limits: wake'])).toEqual(['know-your-limits: wake dropped: host gone'])
 })
 
 test('[Success] When: a reload comes under a raised wake_at ; Should: drop the timer', { options: { wake_at: 90 } }, async ($, on) => {
@@ -1724,7 +1840,7 @@ test('[Success] When: a reload comes under a raised wake_at ; Should: drop the t
   expect(prompts).toEqual([])
 })
 
-test('[Success] When: a reload comes after a reset but before its wake ; Should: wake once', async ($, on) => {
+test('[Success] When: a reload comes after a reset but before its wake ; Should: wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const past = resetIn(-30_000)
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: past, used: 80 } },
@@ -1736,7 +1852,7 @@ test('[Success] When: a reload comes after a reset but before its wake ; Should:
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: a reload comes once the wake of a past reset is due ; Should: drop the timer', async ($, on) => {
+test('[Success] When: a reload comes once the wake of a past reset is due ; Should: drop the timer', { options: { wake_at: 75 } }, async ($, on) => {
   const past = resetIn(-60_000)
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: past, used: 80 } },
@@ -1748,7 +1864,7 @@ test('[Success] When: a reload comes once the wake of a past reset is due ; Shou
   expect(prompts).toHaveLength(0)
 })
 
-test('[Success] When: no five_hour reading comes at start and the stored reset is ahead ; Should: wake once after the reset', async ($, on) => {
+test('[Success] When: no five_hour reading comes at start and the stored reset is ahead ; Should: wake once after the reset', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, { armed: { seed: { resetsAt: ARMED, used: 80 } }, windows: [] })
 
   await clock.advance(HOUR / 2 + 60_000 - 1)
@@ -1765,7 +1881,7 @@ test('[Success] When: no reading comes at start and wake_at is above the stored 
   expect(prompts).toEqual([])
 })
 
-test('[Success] When: the usage read fails at start ; Should: log it, keep the stored timer and wake once', async ($, on) => {
+test('[Success] When: the usage read fails at start ; Should: log it, keep the stored timer and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const down = { now: true }
   const { prompts, clock, logs } = await timer($, on, { armed: { seed: { resetsAt: ARMED, used: 80 } }, down })
 
@@ -1776,7 +1892,7 @@ test('[Success] When: the usage read fails at start ; Should: log it, keep the s
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: no reading comes at start and the stored wake is already due ; Should: send no prompt', async ($, on) => {
+test('[Success] When: no reading comes at start and the stored wake is already due ; Should: send no prompt', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, { armed: { seed: { resetsAt: resetIn(-60_000), used: 80 } }, windows: [] })
 
   await clock.advance(HOUR)
@@ -1784,7 +1900,7 @@ test('[Success] When: no reading comes at start and the stored wake is already d
   expect(prompts).toEqual([])
 })
 
-test('[Success] When: the start reading already shows a new 5h window ; Should: wake once and prompt', async ($, on) => {
+test('[Success] When: the start reading already shows a new 5h window ; Should: wake once and prompt', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: resetIn(-30_000), used: 80 } },
     windows: [{ kind: 'five_hour', percentUsed: 3, resetsAt: resetIn(5 * HOUR) }],
@@ -1795,7 +1911,7 @@ test('[Success] When: the start reading already shows a new 5h window ; Should: 
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: the stored armed value has the old string form ; Should: read it as unarmed and send no prompt', async ($, on) => {
+test('[Success] When: the stored armed value has the old string form ; Should: read it as unarmed and send no prompt', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, { armed: { raw: ARMED }, windows: HOT })
 
   await clock.advance(HOUR)
@@ -1811,7 +1927,7 @@ test('[Success] When: wake_at is 0 and a timer is stored ; Should: drop it and s
   expect(prompts).toEqual([])
 })
 
-test('[Success] When: the stored wake is due but the same reset now reads later ; Should: wake once after the later reset', async ($, on) => {
+test('[Success] When: the stored wake is due but the same reset now reads later ; Should: wake once after the later reset', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: resetIn(-120_000), used: 80 } },
     windows: [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(60_000) }],
@@ -1823,7 +1939,7 @@ test('[Success] When: the stored wake is due but the same reset now reads later 
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: the stored wake is due and only a seven_day reading matches its reset ; Should: send no prompt', async ($, on) => {
+test('[Success] When: the stored wake is due and only a seven_day reading matches its reset ; Should: send no prompt', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: resetIn(-120_000), used: 80 } },
     windows: [{ kind: 'seven_day', percentUsed: 80, resetsAt: resetIn(60_000) }],
@@ -1834,7 +1950,7 @@ test('[Success] When: the stored wake is due and only a seven_day reading matche
   expect(prompts).toEqual([])
 })
 
-test('[Success] When: the stored wake is due and the start reading shows a new 5h window ; Should: send no prompt', async ($, on) => {
+test('[Success] When: the stored wake is due and the start reading shows a new 5h window ; Should: send no prompt', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock } = await timer($, on, {
     armed: { seed: { resetsAt: resetIn(-120_000), used: 80 } },
     windows: [{ kind: 'five_hour', percentUsed: 3, resetsAt: resetIn(5 * HOUR) }],
@@ -1854,7 +1970,7 @@ test('[Success] When: a start drops the stored timer and a later reading shows t
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: a start re-arms the stored timer and a later start follows ; Should: keep its use and wake once', async ($, on) => {
+test('[Success] When: a start re-arms the stored timer and a later start follows ; Should: keep its use and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, restart } = await timer($, on, { armed: { seed: { resetsAt: ARMED, used: 80 } }, windows: [] })
 
   await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
@@ -1864,7 +1980,7 @@ test('[Success] When: a start re-arms the stored timer and a later start follows
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: a reading arms the timer and a start follows with no reading ; Should: keep the use it armed with and wake once', async ($, on) => {
+test('[Success] When: a reading arms the timer and a start follows with no reading ; Should: keep the use it armed with and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure, restart } = await timer($, on, { windows: [] })
 
   await measure(80, resetIn(HOUR))
@@ -1875,7 +1991,7 @@ test('[Success] When: a reading arms the timer and a start follows with no readi
   expect(prompts).toHaveLength(1)
 })
 
-test('[Success] When: the wake re-arms for the same reset and a start follows with no reading ; Should: keep the use it re-armed with and wake once', async ($, on) => {
+test('[Success] When: the wake re-arms for the same reset and a start follows with no reading ; Should: keep the use it re-armed with and wake once', { options: { wake_at: 75 } }, async ($, on) => {
   const windows: SessionRateLimit[] = [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(HOUR) }]
   const { prompts, clock, measure, restart } = await timer($, on, { windows })
 
@@ -1890,7 +2006,7 @@ test('[Success] When: the wake re-arms for the same reset and a start follows wi
   expect(prompts).toHaveLength(1)
 })
 
-test('a clear cancels the timer', async ($, on) => {
+test('a clear cancels the timer', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on)
 
   await measure(80, resetIn(HOUR))
@@ -1900,7 +2016,7 @@ test('a clear cancels the timer', async ($, on) => {
   expect(prompts).toEqual([])
 })
 
-test('another end keeps the timer', async ($, on) => {
+test('another end keeps the timer', { options: { wake_at: 75 } }, async ($, on) => {
   const { prompts, clock, measure } = await timer($, on)
 
   await measure(80, resetIn(HOUR))
@@ -1931,7 +2047,7 @@ test('[Success] When: an old forecast value sits in the store ; Should: leave it
 
     const { text } = await run($)
 
-    expect(about(logs, ['headroom: its stored']), row.name).toEqual([])
+    expect(about(logs, ['know-your-limits: its stored']), row.name).toEqual([])
     expect(text, row.name).toContain('out 35m')
   }
 })
@@ -1939,7 +2055,7 @@ test('[Success] When: an old forecast value sits in the store ; Should: leave it
 test('[Success] When: the stored burst samples are not samples ; Should: log them as unreadable and start empty', async ($, on) => {
   const { logs } = await simulate($, on, { 'session.usage': usage(10, []) }, { stored: { samples: 'x' } })
 
-  expect(logs).toContain('headroom: its stored burst samples are unreadable: "x"')
+  expect(logs).toContain('know-your-limits: its stored burst samples are unreadable: "x"')
 })
 
 test('[Success] When: a stored value cannot be read at start ; Should: log it and start from the default', async ($, on) => {
@@ -1959,12 +2075,12 @@ test('[Success] When: a stored value cannot be read at start ; Should: log it an
     {
       name: '[Success] When: the stored burst samples cannot be read ; Should: log it as unreadable by the store',
       key: 'samples',
-      log: 'headroom: its stored burst samples could not be read: HooksError: headroom: $.store.get: disk down',
+      log: 'know-your-limits: its stored burst samples could not be read: HooksError: know-your-limits: $.store.get: disk down',
     },
     {
       name: '[Success] When: the stored burst state cannot be read ; Should: log it as unreadable by the store',
       key: 'burst',
-      log: 'headroom: its stored burst state could not be read: HooksError: headroom: $.store.get: disk down',
+      log: 'know-your-limits: its stored burst state could not be read: HooksError: know-your-limits: $.store.get: disk down',
     },
   ] satisfies { name: string; key: string; log: string }[]) {
     failing.key = row.key
@@ -2006,8 +2122,8 @@ const startWith = async ($: Engine, on: On, live: { context: number; used: numbe
 
 const SPIKE_SAMPLES = { five_hour: { resetsAt: R5, samples: [{ at: NOW - 10 * MIN, used: 20 }] } }
 const LIT_5H = { isOn: true, belowSince: null, litAt: NOW - 2 * MIN, told: { at: NOW - MIN, value: 60 / HOUR } }
-const BURST_5H = 'headroom: 5h burst, 60% per hour over the last 20 minutes'
-const PACE_5H = 'headroom: 5h pace over +114%, out in 1h10: start nothing new, finish the current step, then pause'
+const BURST_5H = 'know-your-limits: 5h burst, 60% per hour over the last 20 minutes'
+const PACE_5H = 'know-your-limits: 5h pace over +114%, out in 1h10: start nothing new, finish the current step, then pause'
 
 test('only the usage part of the burst state is stored', async ($, on) => {
   const { store, tool } = await startWith($, on, { context: 30, used: 20 })
@@ -2053,18 +2169,18 @@ test('[Success] When: a reading lights the 5h burst ; Should: set the pace level
   const ran = await tool(30, 40, 20 * MIN)
 
   expect(ran.additionalContext).toEqual([
-    'headroom: 5h pace hot +63%, out in 1h20: show the pace and ask before starting long work\nheadroom: 5h burst, 45% per hour over the last 20 minutes',
+    'know-your-limits: 5h pace hot +63%, out in 1h20: show the pace and ask before starting long work\nknow-your-limits: 5h burst, 45% per hour over the last 20 minutes',
   ])
 })
 
-test('a new session tells its own context burst', async ($, on) => {
+test('a new session tells its own context burst', { options: { context_warm_at: 45 } }, async ($, on) => {
   const stored = { latches: { context: { isOn: true, belowSince: null, litAt: 1, told: { at: 2, value: 11 } } }, held: { context: 'warm' } }
   const { tool } = await startWith($, on, { context: 30, used: 1 }, { burst: stored })
 
   await tool(30, 1)
   const ran = await tool(41, 1)
 
-  expect(ran.additionalContext).toEqual(['headroom: context burst, up 11% in the last 1 tool call'])
+  expect(ran.additionalContext).toEqual(['know-your-limits: context burst, up 11% in the last 1 tool call'])
 })
 
 test('[Success] When: one reading at 10% and then three parallel tool results at 30% ; Should: tell one context burst line with the right tool-call count', async ($, on) => {
@@ -2076,7 +2192,7 @@ test('[Success] When: one reading at 10% and then three parallel tool results at
 
   const ran = await Promise.all([toolResult($, 't2'), toolResult($, 't3'), toolResult($, 't4')])
 
-  expect(ran.flatMap(one => one.additionalContext ?? [])).toEqual(['headroom: context burst, up 20% in the last 1 tool call'])
+  expect(ran.flatMap(one => one.additionalContext ?? [])).toEqual(['know-your-limits: context burst, up 20% in the last 1 tool call'])
 })
 
 test('[Success] When: one reading throws while two more wait ; Should: run the next readings and pass the error to the caller', async ($, on) => {
@@ -2148,7 +2264,7 @@ test('a failed store write is tried again on the next reading', async ($, on) =>
 test('a broken stored burst state is ignored and logged', async ($, on) => {
   const { logs } = await startWith($, on, { context: 30, used: 1 }, { burst: { latches: 'x' } })
 
-  expect(logs).toContain('headroom: its stored burst state is unreadable: {"latches":"x"}')
+  expect(logs).toContain('know-your-limits: its stored burst state is unreadable: {"latches":"x"}')
 })
 
 test('[Success] When: a stored lit burst has no lit time, as an older version wrote it ; Should: log it once as unreadable and start dark', async ($, on) => {
@@ -2157,7 +2273,7 @@ test('[Success] When: a stored lit burst has no lit time, as an older version wr
 
   const ran = await tool(30, 30)
 
-  expect(about(logs, ['headroom: its stored burst state'])).toEqual([`headroom: its stored burst state is unreadable: ${JSON.stringify(burst)}`])
+  expect(about(logs, ['know-your-limits: its stored burst state'])).toEqual([`know-your-limits: its stored burst state is unreadable: ${JSON.stringify(burst)}`])
   expect(ran.additionalContext).toEqual([`${PACE_5H}\n${BURST_5H}`])
 })
 
@@ -2211,12 +2327,12 @@ type Step =
   | { send: string; answer: ToolCallResult }
 
 const warmA = (context: string, began: string, until: number) =>
-  `headroom: resume impl-a (agentaa): cheaper than a fresh agent (${context} context, under the ${began} it began editing at; cache warm until ${hhmm(until)}).`
+  `know-your-limits: resume impl-a (agentaa): cheaper than a fresh agent (${context} context, under the ${began} it began editing at; cache warm until ${hhmm(until)}).`
 
 type NoteRow = { name: string; options: PluginOptions; steps: Step[]; expected: AgentReportResult[]; fail: { logs: string[] } | undefined }
 
 describe('the resume note', () => {
-  const subjects = ['headroom: the implementer', 'headroom: the resume note']
+  const subjects = ['know-your-limits: the implementer', 'know-your-limits: the resume note']
   const rows: NoteRow[] = [
     {
       name: '[Success] When: an implementer reports to the main conversation with a warm cache ; Should: append its warm note after a blank line',
@@ -2237,7 +2353,7 @@ describe('the resume note', () => {
       ],
       expected: [
         {
-          text: `done\n\nheadroom: resume impl-a (agentaa) before ${hhmm(NOW + 4 * MIN)} only: after that a fresh agent is cheaper (200k context, past the 150k it began editing at).`,
+          text: `done\n\nknow-your-limits: resume impl-a (agentaa) before ${hhmm(NOW + 4 * MIN)} only: after that a fresh agent is cheaper (200k context, past the 150k it began editing at).`,
         },
       ],
       fail: undefined,
@@ -2315,7 +2431,7 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: 'done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
+        { text: 'done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
         { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
       ],
       fail: undefined,
@@ -2333,7 +2449,7 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: 'done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
+        { text: 'done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
         { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
       ],
       fail: undefined,
@@ -2351,8 +2467,8 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: `done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
-        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
       ],
       fail: undefined,
     },
@@ -2369,8 +2485,8 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: `done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
-        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
       ],
       fail: undefined,
     },
@@ -2387,8 +2503,8 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: `done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
-        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
       ],
       fail: undefined,
     },
@@ -2405,7 +2521,7 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: 'done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
+        { text: 'done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
         { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
       ],
       fail: undefined,
@@ -2423,7 +2539,7 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: 'done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
+        { text: 'done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
         { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
       ],
       fail: undefined,
@@ -2475,9 +2591,9 @@ describe('the resume note', () => {
         { report: toMain(A) },
       ],
       expected: [
-        { text: 'done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
+        { text: 'done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ' + hhmm(NOW + 4 * MIN) + ').' },
         {
-          text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).`,
+          text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).`,
         },
       ],
       fail: undefined,
@@ -2508,7 +2624,7 @@ describe('the resume note', () => {
         { advance: MIN },
         { report: toMain(A) },
       ],
-      expected: [{ text: `done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` }, { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` }],
+      expected: [{ text: `done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` }, { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` }],
       fail: undefined,
     },
     {
@@ -2527,8 +2643,8 @@ describe('the resume note', () => {
       ],
       expected: [
         { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
-        { text: `done\n\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
-        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nheadroom: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
+        { text: `done\n\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).\n${warmA('150k', '150k', NOW + 4 * MIN)}` },
+        { text: `done\n\n${warmA('150k', '150k', NOW + 4 * MIN)}\nknow-your-limits: resume impl-b (agentbb): cheaper than a fresh agent (150k context, under the 150k it began editing at; cache warm until ${hhmm(NOW + 4 * MIN)}).` },
       ],
       fail: undefined,
     },
@@ -2545,7 +2661,7 @@ describe('the resume note', () => {
       steps: [{ list: 'broken' }, { edit: A }, { report: toMain(A) }],
       expected: [{ text: 'done' }],
       fail: {
-        logs: ['headroom: the implementer could not be recorded: HooksError: headroom: $.agent.list: list down', 'headroom: the resume note could not be made: HooksError: headroom: $.agent.list: list down'],
+        logs: ['know-your-limits: the implementer could not be recorded: HooksError: know-your-limits: $.agent.list: list down', 'know-your-limits: the resume note could not be made: HooksError: know-your-limits: $.agent.list: list down'],
       },
     },
   ]
@@ -2634,7 +2750,7 @@ type TickRow = { name: string; options: PluginOptions; steps: TickStep[]; segmen
 const LEFT_3M12 = { lastRequest: { at: NOW - 108_000, model: 'claude-opus-5-5', cacheTtl: '5m' as const } }
 
 describe('the resume segment over time', () => {
-  const subjects = ['headroom: the implementer', 'headroom: the resume note', 'headroom: the resumed agent', 'headroom: the band', 'headroom: the tool call']
+  const subjects = ['know-your-limits: the implementer', 'know-your-limits: the resume note', 'know-your-limits: the resumed agent', 'know-your-limits: the band', 'know-your-limits: the tool call']
   const rows: TickRow[] = [
     {
       name: '[Success] When: the bound of the idle implementer crosses two minutes ; Should: redraw the band once at each, one minute lower',
@@ -2808,7 +2924,7 @@ describe('the resume segment over time', () => {
       segments: ['⟲ <4m'],
       draws: 0,
       writes: 1,
-      fail: { logs: ['headroom: the resumed agent could not be stamped: HooksError: headroom: $.state.set: implementers down'] },
+      fail: { logs: ['know-your-limits: the resumed agent could not be stamped: HooksError: know-your-limits: $.state.set: implementers down'] },
     },
     {
       name: '[Success] When: an agent with no entry calls a tool ; Should: leave the band undrawn',
@@ -2879,7 +2995,7 @@ describe('the resume segment over time', () => {
       segments: ['⟲ <4m'],
       draws: 0,
       writes: 0,
-      fail: { logs: ['headroom: the band could not be redrawn: HooksError: headroom: $.state.set: tick down'] },
+      fail: { logs: ['know-your-limits: the band could not be redrawn: HooksError: know-your-limits: $.state.set: tick down'] },
     },
     {
       name: '[Fail] When: a read from before a session restart fails ; Should: log it and keep the timer of the new session',
@@ -2898,7 +3014,7 @@ describe('the resume segment over time', () => {
       segments: ['⟲ <3m'],
       draws: 1,
       writes: 0,
-      fail: { logs: ['headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down'] },
+      fail: { logs: ['know-your-limits: the band redraw could not be armed: HooksError: know-your-limits: $.state.get: implementers down'] },
     },
     {
       name: '[Fail] When: the redraw read fails after a report armed a new timer ; Should: log it and keep the new timer',
@@ -2916,7 +3032,7 @@ describe('the resume segment over time', () => {
       segments: ['⟲ <2m'],
       draws: 1,
       writes: 0,
-      fail: { logs: ['headroom: the band could not be redrawn: HooksError: headroom: $.state.get: implementers down'] },
+      fail: { logs: ['know-your-limits: the band could not be redrawn: HooksError: know-your-limits: $.state.get: implementers down'] },
     },
     {
       name: '[Fail] When: the stamp write fails ; Should: log it, run the call and keep the segment',
@@ -2934,7 +3050,7 @@ describe('the resume segment over time', () => {
       segments: ['⟲ <4m'],
       draws: 0,
       writes: 1,
-      fail: { logs: ['headroom: the tool call could not be stamped: HooksError: headroom: $.state.set: implementers down'] },
+      fail: { logs: ['know-your-limits: the tool call could not be stamped: HooksError: know-your-limits: $.state.set: implementers down'] },
     },
     {
       name: '[Fail] When: the implementers read fails at a later report ; Should: log both failures and leave no timer',
@@ -2955,8 +3071,8 @@ describe('the resume segment over time', () => {
       writes: 0,
       fail: {
         logs: [
-          'headroom: the resume note could not be made: HooksError: headroom: $.state.get: implementers down',
-          'headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down',
+          'know-your-limits: the resume note could not be made: HooksError: know-your-limits: $.state.get: implementers down',
+          'know-your-limits: the band redraw could not be armed: HooksError: know-your-limits: $.state.get: implementers down',
         ],
       },
     },
@@ -2978,7 +3094,7 @@ describe('the resume segment over time', () => {
       segments: [],
       draws: 0,
       writes: 0,
-      fail: { logs: ['headroom: the band redraw could not be armed: HooksError: headroom: $.state.get: implementers down'] },
+      fail: { logs: ['know-your-limits: the band redraw could not be armed: HooksError: know-your-limits: $.state.get: implementers down'] },
     },
     {
       name: '[Success] When: a busy implementer calls a tool again ; Should: write nothing and arm no timer',
@@ -3298,7 +3414,7 @@ describe('the main cache segment over time', () => {
 
       expect(seen).toEqual(row.segments)
       expect(drawn.count).toBe(row.draws)
-      expect(about(logs, ['headroom: the band'])).toEqual([])
+      expect(about(logs, ['know-your-limits: the band'])).toEqual([])
       await band.unmount()
     })
   }
@@ -3331,7 +3447,7 @@ describe('the main cache redraw timer filter', () => {
       expect(seen).toEqual(row.segments)
       expect(drawn.count).toBe(row.draws)
       expect(reads.count).toBe(row.reads)
-      expect(about(logs, ['headroom: the band'])).toEqual([])
+      expect(about(logs, ['know-your-limits: the band'])).toEqual([])
       await band.unmount()
     })
   }
@@ -3355,7 +3471,7 @@ describe('[Fail] When: the main session write is refused ; Should: log it and an
       const { logs } = await simulate($, on, {}, { env: {} })
 
       expect(await row.raise($)).toEqual(row.answer)
-      expect(about(logs, ['headroom: the main session'])).toEqual(['headroom: the main session could not be kept: HooksError: headroom: $.state.set: main down'])
+      expect(about(logs, ['know-your-limits: the main session'])).toEqual(['know-your-limits: the main session could not be kept: HooksError: know-your-limits: $.state.set: main down'])
     })
   }
 })
@@ -3402,7 +3518,7 @@ test('[Success] When: a 7d pace hit asks before a tool call ; Should: give the r
   await measure(10, [{ kind: 'seven_day', percentUsed: 62, resetsAt: resetIn(84 * HOUR) }])
   await call('a')
 
-  expect(asked[0]).toContain('headroom: 7d pace hot +63%, out in 2d 3h')
+  expect(asked[0]).toContain('know-your-limits: 7d pace hot +63%, out in 2d 3h')
 })
 
 test('[Success] When: a window is at 100% used ; Should: give the reason with the last threshold and a run-out of 0m', async ($, on) => {
@@ -3411,7 +3527,7 @@ test('[Success] When: a window is at 100% used ; Should: give the reason with th
   await measure(10, [{ kind: 'five_hour', percentUsed: 100, resetsAt: resetIn(2.5 * HOUR) }])
   await call('a')
 
-  expect(asked[0]).toContain('headroom: 5h pace over +100%, out in 0m: start nothing new, finish the current step, then pause')
+  expect(asked[0]).toContain('know-your-limits: 5h pace over +100%, out in 0m: start nothing new, finish the current step, then pause')
 })
 
 test('[Success] When: a window is at 100% used inside its warm-up with no history ; Should: give the reason with the last threshold and a run-out of 0m', async ($, on) => {
@@ -3420,7 +3536,7 @@ test('[Success] When: a window is at 100% used inside its warm-up with no histor
   await measure(10, [{ kind: 'five_hour', percentUsed: 100, resetsAt: resetIn(4.6 * HOUR) }])
   await call('a')
 
-  expect(asked[0]).toContain('headroom: 5h pace over +100%, out in 0m: start nothing new, finish the current step, then pause')
+  expect(asked[0]).toContain('know-your-limits: 5h pace over +100%, out in 0m: start nothing new, finish the current step, then pause')
 })
 
 test('[Success] When: a pace hit asks before a tool call ; Should: give the reason with its run-out', { options: { pace_hot_action: 'ask' } }, async ($, on) => {
@@ -3429,14 +3545,14 @@ test('[Success] When: a pace hit asks before a tool call ; Should: give the reas
   await measure(10, [{ kind: 'five_hour', percentUsed: 62, resetsAt: resetIn(2.5 * HOUR) }])
   await call('a')
 
-  expect(asked[0]).toContain('headroom: 5h pace hot +63%, out in 1h31:')
+  expect(asked[0]).toContain('know-your-limits: 5h pace hot +63%, out in 1h31:')
 })
 
 const CFG = '/cfg'
-const STATE_FILE = `${CFG}/headroom/state.json`
-const PUBLISHED_FILE = `${CFG}/headroom/headroom.json`
+const STATE_FILE = `${CFG}/know-your-limits/state.json`
+const PUBLISHED_FILE = `${CFG}/know-your-limits/know-your-limits.json`
 const MINUTE = 60_000
-const SHARED = ['headroom: the shared file']
+const SHARED = ['know-your-limits: the shared file']
 const RECORD = `${CFG}/sessions/4242.json`
 
 const stored = (files: Files): Shared | null => {
@@ -3664,7 +3780,7 @@ test('[Success] When: a window moves from 30% to 31% ; Should: write the new poi
   expect(about(logs, SHARED)).toEqual([])
 })
 
-test('[Success] When: the context level changes ; Should: write the new level', async ($, on) => {
+test('[Success] When: the context level changes ; Should: write the new level', { options: { context_warm_at: 45 } }, async ($, on) => {
   const files: Files = {}
   const { measure, counted, logs } = await sharing($, on, files)
 
@@ -3717,7 +3833,7 @@ describe('the fresh figure in the shared file', () => {
         isDown: true,
         aliveAt: NOW + 2 * MINUTE,
         fresh: null,
-        logs: ['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'],
+        logs: ['know-your-limits: the context breakdown could not be read: HooksError: know-your-limits: $.session.usage: breakdown down'],
       },
       { name: '[Success] When: the breakdown is read at a beat ; Should: write its fresh figure', breakdown: PROBE, isDown: false, aliveAt: NOW + 3 * MINUTE, fresh: { percent: 6, tokens: 63_474 }, logs: [] },
     ] satisfies { name: string; breakdown: SessionContextBreakdown | undefined; isDown: boolean; aliveAt: number; fresh: SessionEntry['context']['fresh']; logs: string[] }[]) {
@@ -3730,7 +3846,7 @@ describe('the fresh figure in the shared file', () => {
 
       expect([own?.aliveAt, own?.startedAt], row.name).toEqual([new Date(row.aliveAt).toISOString(), new Date(NOW - HOUR).toISOString()])
       expect(own?.context.fresh, row.name).toEqual(row.fresh)
-      expect(about(logs.slice(seen), ['headroom: the context breakdown', ...SHARED]), row.name).toEqual(row.logs)
+      expect(about(logs.slice(seen), ['know-your-limits: the context breakdown', ...SHARED]), row.name).toEqual(row.logs)
     }
   })
 })
@@ -3895,7 +4011,7 @@ test('[Fail] When: the usage read in the redraw timer fails ; Should: log it, dr
 
   expect([shown, await look()]).toEqual(['↵ <3m', null])
   expect(stored(files)?.sessions['sess-1']?.cache.state).toBe('cold')
-  expect(about(logs, ['headroom: the prompt cache'])).toEqual(['headroom: the prompt cache could not be read: HooksError: headroom: $.session.usage: usage down'])
+  expect(about(logs, ['know-your-limits: the prompt cache'])).toEqual(['know-your-limits: the prompt cache could not be read: HooksError: know-your-limits: $.session.usage: usage down'])
   expect(about(logs, SHARED)).toEqual([])
   await band.unmount()
 })
@@ -4031,7 +4147,7 @@ test('[Fail] When: the record read of another live session is refused once ; Sho
   await clock.advance(MINUTE)
 
   expect(Object.keys(stored(files)?.sessions ?? {}).sort()).toEqual(['live', 'sess-1'])
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not judge the entry of live: HooksError: headroom: $.fs.read: busy'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not judge the entry of live: HooksError: know-your-limits: $.fs.read: busy'])
 })
 
 test('[Fail] When: the record of another live session is half written at a beat ; Should: keep that entry, log one line and drop nothing at the next beat', async ($, on) => {
@@ -4049,7 +4165,7 @@ test('[Fail] When: the record of another live session is half written at a beat 
   await clock.advance(MINUTE)
 
   expect(Object.keys(stored(files)?.sessions ?? {}).sort()).toEqual(['live', 'sess-1'])
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not judge the entry of live: SyntaxError: JSON Parse error: Unterminated string'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not judge the entry of live: SyntaxError: JSON Parse error: Unterminated string'])
 })
 
 test('[Success] When: a record names another session ; Should: remove that entry on the beat', async ($, on) => {
@@ -4280,14 +4396,15 @@ for (const row of [
   },
   {
     name: '[Success] When: only a 7d usage burst goes out ; Should: write once more with the same points',
+    options: { burst_7d_hours: 3 },
     kind: 'seven_day',
     burst: { latches: { seven_day: { isOn: true, belowSince: null, litAt: NOW - 2 * MINUTE, told: { at: NOW - MINUTE, value: 60 / HOUR } } }, held: {} },
     samples: { seven_day: { resetsAt: resetIn(2.5 * HOUR), samples: [{ at: NOW - 10 * MINUTE, used: 20 }] } },
     steps: [0, 21 * MINUTE, 46 * MINUTE],
     changes: [0, 1],
   },
-] satisfies { name: string; kind: 'five_hour' | 'seven_day'; burst: object; samples: object; steps: [number, number, number]; changes: [number, number] }[]) {
-  test(row.name, async ($, on) => {
+] satisfies { name: string; options?: PluginOptions; kind: 'five_hour' | 'seven_day'; burst: object; samples: object; steps: [number, number, number]; changes: [number, number] }[]) {
+  test(row.name, { options: row.options ?? {} }, async ($, on) => {
     const files: Files = {}
     const { burst, samples } = row
     const { tool, counted, logs } = await sharing($, on, files, { stored: { burst, samples } })
@@ -4402,7 +4519,7 @@ test('[Fail] When: no folder variable is set ; Should: write nothing and log why
   await measure(30)
 
   expect(counted.writes).toBe(0)
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: no folder variable is set'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: no folder variable is set'])
 })
 
 test('[Fail] When: CLAUDE_PID is missing ; Should: write nothing and log why', async ($, on) => {
@@ -4412,7 +4529,7 @@ test('[Fail] When: CLAUDE_PID is missing ; Should: write nothing and log why', a
   await measure(30)
 
   expect(counted.writes).toBe(0)
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: CLAUDE_PID is not a whole number'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: CLAUDE_PID is not a whole number'])
 })
 
 test('[Fail] When: CLAUDE_PID is missing and three minutes pass ; Should: log one line and run no beat', async ($, on) => {
@@ -4422,7 +4539,7 @@ test('[Fail] When: CLAUDE_PID is missing and three minutes pass ; Should: log on
   await clock.advance(3 * MINUTE)
 
   expect([counted.writes, counted.usages]).toEqual([0, 1])
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: CLAUDE_PID is not a whole number'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: CLAUDE_PID is not a whole number'])
 })
 
 test('[Fail] When: no folder variable is set and three minutes pass ; Should: log one line and run no beat', async ($, on) => {
@@ -4432,7 +4549,7 @@ test('[Fail] When: no folder variable is set and three minutes pass ; Should: lo
   await clock.advance(3 * MINUTE)
 
   expect([counted.writes, counted.usages]).toEqual([0, 1])
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: no folder variable is set'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: no folder variable is set'])
 })
 
 test('[Fail] When: plugin.json has no version and three minutes pass ; Should: log one line and run no beat', async ($, on) => {
@@ -4442,7 +4559,7 @@ test('[Fail] When: plugin.json has no version and three minutes pass ; Should: l
   await clock.advance(3 * MINUTE)
 
   expect([counted.writes, counted.usages]).toEqual([0, 1])
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: plugin.json has no version'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: plugin.json has no version'])
 })
 
 test('[Success] When: two measures write ; Should: read the Claude Code record once', async ($, on) => {
@@ -4464,7 +4581,7 @@ test('[Fail] When: CLAUDE_PID is missing and two measures run ; Should: write no
   await measure(50)
 
   expect(counted.writes).toBe(0)
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: CLAUDE_PID is not a whole number'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: CLAUDE_PID is not a whole number'])
 })
 
 test('[Fail] When: CLAUDE_PID is missing and session.start runs again ; Should: start no beat', async ($, on) => {
@@ -4502,7 +4619,7 @@ test('[Fail] When: hookEnv refuses once, then answers ; Should: log one line, th
   live.isHookEnvDown = false
   await measure(31)
 
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: HooksError: headroom: $.process.hookEnv: env down'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: HooksError: know-your-limits: $.process.hookEnv: env down'])
   expect(Object.keys(stored(files)?.sessions ?? {})).toEqual(['sess-1'])
 })
 
@@ -4530,7 +4647,7 @@ test('[Fail] When: plugin.json has no version ; Should: write nothing and log wh
   await measure(30)
 
   expect(counted.writes).toBe(0)
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: plugin.json has no version'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: plugin.json has no version'])
 })
 
 test('[Fail] When: the session id cannot be read ; Should: answer the hook and log one line', async ($, on) => {
@@ -4541,7 +4658,7 @@ test('[Fail] When: the session id cannot be read ; Should: answer the hook and l
   await measure(30)
 
   expect(counted.writes).toBe(0)
-  expect(logs.filter(line => line.startsWith('headroom: the shared file could not be updated'))).toHaveLength(1)
+  expect(logs.filter(line => line.startsWith('know-your-limits: the shared file could not be updated'))).toHaveLength(1)
 })
 
 test('[Fail] When: the usage read fails at the heartbeat ; Should: log the heartbeat and beat again', async ($, on) => {
@@ -4554,7 +4671,7 @@ test('[Fail] When: the usage read fails at the heartbeat ; Should: log the heart
   live.isUsageDown = false
   await clock.advance(MINUTE)
 
-  expect(logs.filter(line => line.startsWith('headroom: the shared file heartbeat failed'))).toHaveLength(1)
+  expect(logs.filter(line => line.startsWith('know-your-limits: the shared file heartbeat failed'))).toHaveLength(1)
   expect(stored(files)?.sessions['sess-1']?.aliveAt).toBe(new Date(NOW + 2 * MINUTE).toISOString())
 })
 
@@ -4620,7 +4737,7 @@ test('[Fail] When: the usage read fails after a state change ; Should: answer th
 
   expect(result).toEqual({ status: 'busy' })
   expect(counted.writes).toBe(0)
-  expect(logs.filter(line => line.startsWith('headroom: the shared file could not be updated'))).toHaveLength(1)
+  expect(logs.filter(line => line.startsWith('know-your-limits: the shared file could not be updated'))).toHaveLength(1)
 })
 
 const SEVENTEEN = { five_hour: [4, 3, 2, 1].map(n => ({ resetsAt: resetIn(-n * 5 * HOUR), final: 17 })) }
@@ -4704,7 +4821,7 @@ for (const row of [
   })
 }
 
-test('[Success] When: the first measure finds four 5h windows of final 17 in the file ; Should: show pace -51% in /headroom', async ($, on) => {
+test('[Success] When: the first measure finds four 5h windows of final 17 in the file ; Should: show pace -51% in /know-your-limits', async ($, on) => {
   const files: Files = {}
 
   seedHistory(files)
@@ -4800,7 +4917,7 @@ test('[Fail] When: the history read of state.json is refused ; Should: project f
   await measure(30, [CASE_1])
 
   expect(stored(files)?.account.windows.five_hour).toMatchObject({ atReset: 83.3, rate: 16.7, pace: -33, level: 'ok', outAt: null })
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be read for its history: HooksError: headroom: $.fs.read: busy'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be read for its history: HooksError: know-your-limits: $.fs.read: busy'])
 
   const { text } = await run($)
 
@@ -4832,9 +4949,9 @@ test('[Fail] When: a history read is refused while no write lands ; Should: read
 
   expect(text).toContain('pace -51%')
   expect(about(logs, SHARED)).toEqual([
-    'headroom: the shared file could not be read for its history: HooksError: headroom: $.fs.read: busy',
-    'headroom: the shared file could not be written: HooksError: headroom: $.fs.write: disk full',
-    'headroom: the shared file could not be written: HooksError: headroom: $.fs.write: disk full',
+    'know-your-limits: the shared file could not be read for its history: HooksError: know-your-limits: $.fs.read: busy',
+    'know-your-limits: the shared file could not be written: HooksError: know-your-limits: $.fs.write: disk full',
+    'know-your-limits: the shared file could not be written: HooksError: know-your-limits: $.fs.write: disk full',
   ])
 })
 
@@ -4842,7 +4959,7 @@ const SEVENTY: SessionRateLimit = { kind: 'five_hour', percentUsed: 70, resetsAt
 const SEVENTY_HOT = /^5h +70% +pace \+56% +hot /m
 const SEVENTY_HOT_LATER = /^5h +70% +pace \+51% +hot /m
 
-test('[Fail] When: a measure at 70% used with 2h30 left reads four 5h windows of final 17 and its write is refused ; Should: show pace +56% hot in /headroom and log the one write failure', async ($, on) => {
+test('[Fail] When: a measure at 70% used with 2h30 left reads four 5h windows of final 17 and its write is refused ; Should: show pace +56% hot in /know-your-limits and log the one write failure', async ($, on) => {
   const files: Files = {}
 
   seedHistory(files)
@@ -4853,10 +4970,10 @@ test('[Fail] When: a measure at 70% used with 2h30 left reads four 5h windows of
   const { text } = await run($)
 
   expect(text).toMatch(SEVENTY_HOT)
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be written: HooksError: headroom: $.fs.write: disk full'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be written: HooksError: know-your-limits: $.fs.write: disk full'])
 })
 
-test('[Success] When: a reload finds a history in $.state, another in state.json, and a measure whose write is refused ; Should: draw /headroom from the kept history', async ($, on) => {
+test('[Success] When: a reload finds a history in $.state, another in state.json, and a measure whose write is refused ; Should: draw /know-your-limits from the kept history', async ($, on) => {
   const files: Files = {}
 
   putFile(files, STATE_FILE, JSON.stringify({ version: 1, writer: '1.2.0', account: { windows: {} }, sessions: {}, history: { five_hour: SEVENTEEN.five_hour.map(one => ({ ...one, final: 40 })) } }))
@@ -4876,7 +4993,7 @@ test('[Success] When: a reload finds a history in $.state, another in state.json
   const { text } = await run($)
 
   expect(text).toMatch(SEVENTY_HOT)
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be written: HooksError: headroom: $.fs.write: disk full'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be written: HooksError: know-your-limits: $.fs.write: disk full'])
 })
 
 test('[Success] When: a reload finds a history in $.state, an unparsable state.json, and a measure whose write is refused ; Should: read no history from the file and log only the write path', async ($, on) => {
@@ -4900,8 +5017,8 @@ test('[Success] When: a reload finds a history in $.state, an unparsable state.j
 
   expect(text).toMatch(SEVENTY_HOT)
   expect(about(logs, SHARED)).toEqual([
-    'headroom: the shared file was set aside as /cfg/headroom/state.json.bad: it was unparsable',
-    'headroom: the shared file could not be written: HooksError: headroom: $.fs.write: disk full',
+    'know-your-limits: the shared file was set aside as /cfg/know-your-limits/state.json.bad: it was unparsable',
+    'know-your-limits: the shared file could not be written: HooksError: know-your-limits: $.fs.write: disk full',
   ])
 })
 
@@ -4937,7 +5054,7 @@ test('[Success] When: the heartbeat lands several times with an unchanged histor
   await band.unmount()
 })
 
-test('[Success] When: /headroom is asked while the first measure of a process is queued ; Should: show the pace with the history that measure read', async ($, on) => {
+test('[Success] When: /know-your-limits is asked while the first measure of a process is queued ; Should: show the pace with the history that measure read', async ($, on) => {
   const files: Files = {}
 
   seedHistory(files)
@@ -4966,7 +5083,7 @@ test('[Fail] When: a write is refused and the next measure has the same reading 
     resetsAt: CASE_1.resetsAt,
     ...CASE_1_DERIVED,
   })
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be written: HooksError: headroom: $.fs.write: disk full'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be written: HooksError: know-your-limits: $.fs.write: disk full'])
 })
 
 test('[Success] When: the session ends after another session added history ; Should: take the history its last write read', async ($, on) => {
@@ -4992,13 +5109,13 @@ test('[Fail] When: no folder variable is set and a tool raises the context to 67
   const ran = await tool(67, 1)
 
   expect(ran.additionalContext).toEqual([HOT_67])
-  expect(about(logs, SHARED)).toEqual(['headroom: the shared file could not be set up: Error: no folder variable is set'])
+  expect(about(logs, SHARED)).toEqual(['know-your-limits: the shared file could not be set up: Error: no folder variable is set'])
 })
 
 const STATUS_SPEC: ToolSpec = {
-  name: 'headroom_status',
+  name: 'know_your_limits_status',
   description:
-    "Returns headroom's current reading of the main session: context level, pace and run-out of the 5h and 7d rate-limit windows, session cache, where a fresh session starts, and whether to resume each idle subagent that edited files. Read-only, no input. Call it before dispatching subagents, at each stop point while the context level is above ok, and before choosing between resuming a subagent and starting a fresh one.",
+    "Returns know-your-limits's current reading of the main session: context level, pace and run-out of the 5h and 7d rate-limit windows, session cache, where a fresh session starts, and whether to resume each idle subagent that edited files. Read-only, no input. Call it before dispatching subagents, at each stop point while the context level is above ok, and before choosing between resuming a subagent and starting a fresh one.",
   inputSchema: { type: 'object' },
   isDeferred: false,
 }
@@ -5019,12 +5136,12 @@ describe('the status tool', () => {
       'command.register': (_, e) => {
         commands.push(e.name)
 
-        return { value: { command: 'headroom' } }
+        return { value: { command: 'know-your-limits' } }
       },
     })
 
-    expect(about(logs, ['headroom: the status tool'])).toEqual(['headroom: the status tool could not be registered: HooksError: headroom: $.tool.register: not allowed'])
-    expect(commands).toEqual(['headroom'])
+    expect(about(logs, ['know-your-limits: the status tool'])).toEqual(['know-your-limits: the status tool could not be registered: HooksError: know-your-limits: $.tool.register: not allowed'])
+    expect(commands).toEqual(['know-your-limits'])
   })
 
   test('[Success] When: the usage moved since the last measure ; Should: answer the live reading with the fresh figure and the auto-compact line', async ($, on) => {
@@ -5053,7 +5170,7 @@ describe('the status tool', () => {
     })
     const { result } = await askStatus($)
 
-    expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 45%', 'rate-limit windows: none (no subscription)'])
+    expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 35%', 'rate-limit windows: none (no subscription)'])
   })
 
   const gated: { name: string; options: PluginOptions; asked: number }[] = [
@@ -5116,7 +5233,7 @@ describe('the status tool', () => {
     expect(text).toContain(`The session cache stays warm until ${hhmm(NOW + 2 * HOUR)}.`)
   })
 
-  test('[Success] When: the wake reads a cache no measure brought ; Should: put that cache in the prompt', async ($, on) => {
+  test('[Success] When: the wake reads a cache no measure brought ; Should: put that cache in the prompt', { options: { wake_at: 75 } }, async ($, on) => {
     const { prompts, clock } = await timer($, on, { armed: { seed: { resetsAt: ARMED, used: 80 } }, windows: HOT, promptCache: LIVE })
 
     await clock.advance(HOUR / 2 + 60_000)
@@ -5157,10 +5274,10 @@ describe('the status tool', () => {
 
     expect(String(result).split('\n').slice(-5).map(line => line.split(' (')[0])).toEqual([
       'idle implementers:',
-      'headroom: resume impl-b',
-      'headroom: resume impl-d',
-      'headroom: resume impl-a',
-      'headroom: resume impl-c',
+      'know-your-limits: resume impl-b',
+      'know-your-limits: resume impl-d',
+      'know-your-limits: resume impl-a',
+      'know-your-limits: resume impl-c',
     ])
   })
 
@@ -5190,24 +5307,24 @@ describe('the status tool', () => {
     })
     const { result } = await askStatus($)
 
-    expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 45%', 'rate-limit windows: none (no subscription)'])
+    expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 35%', 'rate-limit windows: none (no subscription)'])
     expect(String(result).split('\n')).toContain('fresh session: no reading')
-    expect(about(logs, ['headroom: the context breakdown'])).toEqual(['headroom: the context breakdown could not be read: HooksError: headroom: $.session.usage: breakdown down'])
+    expect(about(logs, ['know-your-limits: the context breakdown'])).toEqual(['know-your-limits: the context breakdown could not be read: HooksError: know-your-limits: $.session.usage: breakdown down'])
   })
 
   test('[Fail] When: the agent list cannot be read ; Should: refuse with the error in place of a reading with no implementers', async ($, on) => {
     await simulate($, on, { 'agent.list': () => ({ deny: 'list down' }) })
     const { deny } = await askStatus($)
 
-    expect(deny).toBe('headroom: the session could not be read: HooksError: headroom: $.agent.list: list down')
+    expect(deny).toBe('know-your-limits: the session could not be read: HooksError: know-your-limits: $.agent.list: list down')
   })
 
   test('[Fail] When: the usage read fails ; Should: refuse with the error and log it', async ($, on) => {
     const { logs } = await simulate($, on, { 'session.usage': () => ({ deny: 'usage down' }) })
     const { deny } = await askStatus($)
 
-    expect(deny).toBe('headroom: the session could not be read: HooksError: headroom: $.session.usage: usage down')
-    expect(about(logs, ['headroom: the status tool'])).toEqual(['headroom: the status tool could not read the session: HooksError: headroom: $.session.usage: usage down'])
+    expect(deny).toBe('know-your-limits: the session could not be read: HooksError: know-your-limits: $.session.usage: usage down')
+    expect(about(logs, ['know-your-limits: the status tool'])).toEqual(['know-your-limits: the status tool could not read the session: HooksError: know-your-limits: $.session.usage: usage down'])
   })
 })
 
@@ -5268,27 +5385,27 @@ const talk = async ($: Engine, on: On, over: Overrides = {}) => {
 const seven = (percentUsed: number): SessionRateLimit[] => [{ kind: 'seven_day', percentUsed, resetsAt: resetIn(84 * HOUR) }]
 const five = (percentUsed: number, left = 2.5 * HOUR): SessionRateLimit[] => [{ kind: 'five_hour', percentUsed, resetsAt: resetIn(left) }]
 
-const SEVEN_WARM = 'headroom: 7d pace warm +22%, out in 2d 20h: spending faster than the window allows, ease off'
-const FIVE_HOT = 'headroom: 5h pace hot +50%, out in 1h40: show the pace and ask before starting long work'
-const FIVE_BURST = 'headroom: 5h burst, 120% per hour over the last 20 minutes'
-const WARM_45 = 'headroom: context warm 45%: consider a fresh session at the next natural stop point'
+const SEVEN_WARM = 'know-your-limits: 7d pace warm +22%, out in 2d 20h: spending faster than the window allows, ease off'
+const FIVE_HOT = 'know-your-limits: 5h pace hot +50%, out in 1h40: show the pace and ask before starting long work'
+const FIVE_BURST = 'know-your-limits: 5h burst, 120% per hour over the last 20 minutes'
+const WARM_45 = 'know-your-limits: context warm 45%: consider a fresh session at the next natural stop point'
 
 describe('the readings between levels', () => {
   const talks: { name: string; options?: PluginOptions; steps: (TalkStep & { gets: string | undefined })[] }[] = [
     {
       name: '[Success] When: prompts come while the context and the pace stand above ok ; Should: give the reading with each one',
       steps: [
-        { do: 'prompt', at: 53, limits: seven(55), gets: `headroom: context warm 53%: consider a fresh session at the next natural stop point\n${SEVEN_WARM}` },
-        { do: 'prompt', at: 53, limits: seven(55), gets: 'headroom: now context 53% (warm, hot at 65%), 7d pace +22% (warm), out in 2d 20h' },
-        { do: 'prompt', at: 20, limits: seven(55), gets: `${SEVEN_WARM}\nheadroom: context back to ok, 20%` },
-        { do: 'prompt', at: 20, limits: seven(55), gets: 'headroom: now 7d pace +22% (warm), out in 2d 20h' },
+        { do: 'prompt', at: 53, limits: seven(55), gets: `know-your-limits: context warm 53%: consider a fresh session at the next natural stop point\n${SEVEN_WARM}` },
+        { do: 'prompt', at: 53, limits: seven(55), gets: 'know-your-limits: now context 53% (warm, hot at 65%), 7d pace +22% (warm), out in 2d 20h' },
+        { do: 'prompt', at: 20, limits: seven(55), gets: `${SEVEN_WARM}\nknow-your-limits: context back to ok, 20%` },
+        { do: 'prompt', at: 20, limits: seven(55), gets: 'know-your-limits: now 7d pace +22% (warm), out in 2d 20h' },
       ],
     },
     {
       name: '[Success] When: the context stands at the last level ; Should: name the level alone',
       steps: [
-        { do: 'prompt', at: 78, gets: 'headroom: context full 78%: stop now and start a fresh session' },
-        { do: 'prompt', at: 79, gets: 'headroom: now context 79% (full)' },
+        { do: 'prompt', at: 78, gets: 'know-your-limits: context full 78%: stop now and start a fresh session' },
+        { do: 'prompt', at: 79, gets: 'know-your-limits: now context 79% (full)' },
       ],
     },
     {
@@ -5296,18 +5413,18 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'tool', at: 45, gets: WARM_45 },
         { do: 'tool', at: 49, gets: undefined },
-        { do: 'tool', at: 50, gets: 'headroom: now context 50% (warm, hot at 65%)' },
+        { do: 'tool', at: 50, gets: 'know-your-limits: now context 50% (warm, hot at 65%)' },
         { do: 'tool', at: 54, gets: undefined },
-        { do: 'prompt', at: 54, gets: 'headroom: now context 54% (warm, hot at 65%)' },
-        { do: 'tool', at: 58, gets: 'headroom: context burst, up 13% in the last 4 tool calls' },
-        { do: 'tool', at: 59, gets: 'headroom: now context 59% (warm, hot at 65%)' },
+        { do: 'prompt', at: 54, gets: 'know-your-limits: now context 54% (warm, hot at 65%)' },
+        { do: 'tool', at: 58, gets: 'know-your-limits: context burst, up 13% in the last 4 tool calls' },
+        { do: 'tool', at: 59, gets: 'know-your-limits: now context 59% (warm, hot at 65%)' },
       ],
     },
     {
       name: '[Success] When: a compaction empties the context in a turn ; Should: say once that it is back to ok',
       steps: [
-        { do: 'tool', at: 66, gets: 'headroom: context hot 66%: finish the current piece only, then start a fresh session' },
-        { do: 'tool', at: 20, gets: 'headroom: context back to ok, 20%' },
+        { do: 'tool', at: 66, gets: 'know-your-limits: context hot 66%: finish the current piece only, then start a fresh session' },
+        { do: 'tool', at: 20, gets: 'know-your-limits: context back to ok, 20%' },
         { do: 'tool', at: 21, gets: undefined },
         { do: 'prompt', at: 21, gets: undefined },
       ],
@@ -5317,14 +5434,14 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
         { do: 'prompt', at: undefined, gets: undefined },
-        { do: 'prompt', at: 12, gets: 'headroom: context back to ok, 12%' },
+        { do: 'prompt', at: 12, gets: 'know-your-limits: context back to ok, 12%' },
       ],
     },
     {
       name: '[Success] When: the pace falls back to ok ; Should: give its window and value once',
       steps: [
         { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
-        { do: 'prompt', at: 10, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), gets: 'know-your-limits: 7d pace back to ok, -33%' },
         { do: 'prompt', at: 10, limits: seven(40), gets: undefined },
       ],
     },
@@ -5332,7 +5449,7 @@ describe('the readings between levels', () => {
       name: '[Success] When: the window of the pace resets ; Should: say that it has no pace yet, once',
       steps: [
         { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
-        { do: 'prompt', at: 10, limits: five(1, 4.9 * HOUR), gets: 'headroom: 5h window reset, no pace yet' },
+        { do: 'prompt', at: 10, limits: five(1, 4.9 * HOUR), gets: 'know-your-limits: 5h window reset, no pace yet' },
         { do: 'prompt', at: 10, limits: five(1, 4.9 * HOUR), gets: undefined },
       ],
     },
@@ -5357,7 +5474,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
         { do: 'tool', at: 10, limits: seven(55), gets: undefined },
-        { do: 'prompt', at: 10, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), gets: 'know-your-limits: 7d pace back to ok, -33%' },
       ],
     },
     {
@@ -5365,7 +5482,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
         { do: 'prompt', at: undefined, limits: seven(55), gets: SEVEN_WARM },
-        { do: 'prompt', at: undefined, limits: seven(55), gets: 'headroom: now 7d pace +22% (warm), out in 2d 20h' },
+        { do: 'prompt', at: undefined, limits: seven(55), gets: 'know-your-limits: now 7d pace +22% (warm), out in 2d 20h' },
       ],
     },
     {
@@ -5379,14 +5496,14 @@ describe('the readings between levels', () => {
       name: '[Success] When: the reset time of the pace window passes with no new reading ; Should: say that it has no pace yet',
       steps: [
         { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
-        { do: 'prompt', at: 10, limits: five(60, -HOUR), gets: 'headroom: 5h window reset, no pace yet' },
+        { do: 'prompt', at: 10, limits: five(60, -HOUR), gets: 'know-your-limits: 5h window reset, no pace yet' },
       ],
     },
     {
       name: '[Success] When: the second window falls back to ok ; Should: name that window',
       steps: [
         { do: 'prompt', at: 10, limits: [...five(20), ...seven(55)], gets: SEVEN_WARM },
-        { do: 'prompt', at: 10, limits: [...five(20), ...seven(40)], gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: [...five(20), ...seven(40)], gets: 'know-your-limits: 7d pace back to ok, -33%' },
       ],
     },
     {
@@ -5402,7 +5519,7 @@ describe('the readings between levels', () => {
       options: { pace_warm_action: 'none' },
       steps: [
         { do: 'prompt', at: 45, limits: seven(55), gets: WARM_45 },
-        { do: 'prompt', at: 45, limits: seven(55), gets: 'headroom: now context 45% (warm, hot at 65%)' },
+        { do: 'prompt', at: 45, limits: seven(55), gets: 'know-your-limits: now context 45% (warm, hot at 65%)' },
       ],
     },
     {
@@ -5411,22 +5528,22 @@ describe('the readings between levels', () => {
         { do: 'subagent', at: 45, gets: undefined },
         { do: 'tool', at: 45, gets: WARM_45 },
         { do: 'subagent', at: 51, gets: undefined },
-        { do: 'tool', at: 51, gets: 'headroom: now context 51% (warm, hot at 65%)' },
+        { do: 'tool', at: 51, gets: 'know-your-limits: now context 51% (warm, hot at 65%)' },
       ],
     },
     {
       name: '[Success] When: a burst lights inside a level ; Should: give the reading, then the burst',
       steps: [
-        { do: 'tool', at: 46, gets: 'headroom: context warm 46%: consider a fresh session at the next natural stop point' },
-        { do: 'tool', at: 57, gets: 'headroom: now context 57% (warm, hot at 65%)\nheadroom: context burst, up 11% in the last 1 tool call' },
+        { do: 'tool', at: 46, gets: 'know-your-limits: context warm 46%: consider a fresh session at the next natural stop point' },
+        { do: 'tool', at: 57, gets: 'know-your-limits: now context 57% (warm, hot at 65%)\nknow-your-limits: context burst, up 11% in the last 1 tool call' },
       ],
     },
     {
       name: '[Success] When: a context line waits and the context is already back to ok ; Should: say the return once',
       steps: [
-        { do: 'prompt', at: 46, gets: 'headroom: context warm 46%: consider a fresh session at the next natural stop point' },
+        { do: 'prompt', at: 46, gets: 'know-your-limits: context warm 46%: consider a fresh session at the next natural stop point' },
         { do: 'measure', at: 66, gets: undefined },
-        { do: 'send', at: 10, gets: 'headroom: context hot 66%: finish the current piece only, then start a fresh session\nheadroom: context back to ok, 10%' },
+        { do: 'send', at: 10, gets: 'know-your-limits: context hot 66%: finish the current piece only, then start a fresh session\nknow-your-limits: context back to ok, 10%' },
         { do: 'send', at: 10, gets: undefined },
       ],
     },
@@ -5435,7 +5552,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 10, limits: five(60), gets: FIVE_HOT },
         { do: 'measure', at: 10, limits: five(90), gets: undefined },
-        { do: 'send', at: 10, limits: five(1, 4.9 * HOUR), gets: 'headroom: 5h pace over +800%, out in 16m: start nothing new, finish the current step, then pause\nheadroom: 5h window reset, no pace yet' },
+        { do: 'send', at: 10, limits: five(1, 4.9 * HOUR), gets: 'know-your-limits: 5h pace over +800%, out in 16m: start nothing new, finish the current step, then pause\nknow-your-limits: 5h window reset, no pace yet' },
         { do: 'send', at: 10, limits: five(1, 4.9 * HOUR), gets: undefined },
       ],
     },
@@ -5444,7 +5561,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
         { do: 'measure', at: 10, limits: [...five(90), ...seven(55)], gets: undefined },
-        { do: 'send', at: 10, limits: [...five(1, 4.9 * HOUR), ...seven(40)], gets: 'headroom: 5h pace over +800%, out in 16m: start nothing new, finish the current step, then pause\nheadroom: 5h window reset, no pace yet' },
+        { do: 'send', at: 10, limits: [...five(1, 4.9 * HOUR), ...seven(40)], gets: 'know-your-limits: 5h pace over +800%, out in 16m: start nothing new, finish the current step, then pause\nknow-your-limits: 5h window reset, no pace yet' },
         { do: 'send', at: 10, limits: [...five(1, 4.9 * HOUR), ...seven(40)], gets: undefined },
       ],
     },
@@ -5453,7 +5570,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'subagent', at: 45, gets: undefined },
         { do: 'tool', at: 51, gets: WARM_45 },
-        { do: 'tool', at: 52, gets: 'headroom: now context 52% (warm, hot at 65%)' },
+        { do: 'tool', at: 52, gets: 'know-your-limits: now context 52% (warm, hot at 65%)' },
       ],
     },
     {
@@ -5477,7 +5594,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
         { do: 'typedOver', at: 10, gets: undefined },
-        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
@@ -5485,15 +5602,15 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
         { do: 'typedOver', at: 49, gets: undefined },
-        { do: 'tool', at: 50, gets: 'headroom: now context 50% (warm, hot at 65%)' },
+        { do: 'tool', at: 50, gets: 'know-your-limits: now context 50% (warm, hot at 65%)' },
       ],
     },
     {
       name: '[Success] When: a context line waits and the pace is above ok with no line of its own ; Should: give the context line, then a reading of the pace alone',
       steps: [
         { do: 'measure', at: 45, gets: undefined },
-        { do: 'send', at: 45, limits: seven(55), gets: `${WARM_45}\nheadroom: now 7d pace +22% (warm), out in 2d 20h` },
-        { do: 'send', at: 45, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%\nheadroom: now context 45% (warm, hot at 65%)' },
+        { do: 'send', at: 45, limits: seven(55), gets: `${WARM_45}\nknow-your-limits: now 7d pace +22% (warm), out in 2d 20h` },
+        { do: 'send', at: 45, limits: seven(40), gets: 'know-your-limits: 7d pace back to ok, -33%\nknow-your-limits: now context 45% (warm, hot at 65%)' },
       ],
     },
   ]
@@ -5517,14 +5634,14 @@ describe('the readings between levels', () => {
     await say({ do: 'tool', at: 45 })
     const got = await Promise.all([say({ do: 'tool', at: 50 }), say({ do: 'tool', at: 50 }), say({ do: 'tool', at: 50 })])
 
-    expect(got.filter(text => text !== undefined)).toEqual(['headroom: now context 50% (warm, hot at 65%)'])
+    expect(got.filter(text => text !== undefined)).toEqual(['know-your-limits: now context 50% (warm, hot at 65%)'])
   })
 
   for (const row of [
-    { name: '[Success] When: a burst waits and the context rises to a level ; Should: give the level line, then the burst', from: 42, to: 46, gets: `headroom: context warm 46%: consider a fresh session at the next natural stop point\n${FIVE_BURST}` },
-    { name: '[Success] When: a burst waits and the context falls to ok ; Should: give the return to ok, then the burst', from: 50, to: 10, gets: `headroom: context back to ok, 10%\n${FIVE_BURST}` },
-  ] satisfies { name: string; from: number; to: number; gets: string }[]) {
-    test(row.name, async ($, on) => {
+    { name: '[Success] When: a burst waits and the context rises to a level ; Should: give the level line, then the burst', options: { context_warm_at: 45 }, from: 42, to: 46, gets: `know-your-limits: context warm 46%: consider a fresh session at the next natural stop point\n${FIVE_BURST}` },
+    { name: '[Success] When: a burst waits and the context falls to ok ; Should: give the return to ok, then the burst', from: 50, to: 10, gets: `know-your-limits: context back to ok, 10%\n${FIVE_BURST}` },
+  ] satisfies { name: string; options?: PluginOptions; from: number; to: number; gets: string }[]) {
+    test(row.name, { options: row.options ?? {} }, async ($, on) => {
       const { say, clock } = await talk($, on)
 
       await say({ do: 'tool', at: row.from, limits: five(1, 4.8 * HOUR) })
@@ -5535,7 +5652,7 @@ describe('the readings between levels', () => {
     })
   }
 
-  test('[Success] When: a burst waits and a tool call lights another ; Should: give both after the level line', async ($, on) => {
+  test('[Success] When: a burst waits and a tool call lights another ; Should: give both after the level line', { options: { context_warm_at: 45 } }, async ($, on) => {
     const { say, clock } = await talk($, on)
 
     await say({ do: 'tool', at: 42, limits: five(1, 4.8 * HOUR) })
@@ -5543,11 +5660,11 @@ describe('the readings between levels', () => {
     await $.session.measure({ context: { window: 1_000_000, percent: 42 }, rateLimits: five(25, 4.8 * HOUR), changed: ['rateLimits'] })
 
     expect(await say({ do: 'tool', at: 57, limits: five(25, 4.8 * HOUR) })).toBe(
-      `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${FIVE_BURST}\nheadroom: context burst, up 15% in the last 1 tool call`,
+      `know-your-limits: context warm 57%: consider a fresh session at the next natural stop point\n${FIVE_BURST}\nknow-your-limits: context burst, up 15% in the last 1 tool call`,
     )
   })
 
-  test('[Fail] When: the report of the reset timer is dropped ; Should: say later that the window reset', async ($, on) => {
+  test('[Fail] When: the report of the reset timer is dropped ; Should: say later that the window reset', { options: { wake_at: 75 } }, async ($, on) => {
     const prompted: (string | undefined)[] = []
     const { say, clock } = await talk($, on, {
       'prompt.submit': (_, e) => {
@@ -5565,16 +5682,16 @@ describe('the readings between levels', () => {
     await clock.advance(HOUR + 60_000)
     await say({ do: 'prompt', at: 50, limits: five(1, 5.9 * HOUR) })
 
-    expect(prompted.at(-1)).toBe('headroom: context warm 50%: consider a fresh session at the next natural stop point\nheadroom: 5h window reset, no pace yet')
+    expect(prompted.at(-1)).toBe('know-your-limits: context warm 50%: consider a fresh session at the next natural stop point\nknow-your-limits: 5h window reset, no pace yet')
   })
 
-  test('[Success] When: the reset timer wakes the session while the 7d pace is the worse ; Should: still say later that the 7d pace is back to ok', async ($, on) => {
+  test('[Success] When: the reset timer wakes the session while the 7d pace is the worse ; Should: still say later that the 7d pace is back to ok', { options: { wake_at: 75 } }, async ($, on) => {
     const { say, clock } = await talk($, on)
 
     await say({ do: 'prompt', at: 10, limits: [...five(90, HOUR), ...seven(95)] })
     await clock.advance(HOUR + 60_000)
 
-    expect(await say({ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)] })).toBe('headroom: 7d pace back to ok, -35%')
+    expect(await say({ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)] })).toBe('know-your-limits: 7d pace back to ok, -35%')
   })
 
   test('[Success] When: a tool result follows a resume into the same level ; Should: give the reading', async ($, on) => {
@@ -5583,7 +5700,7 @@ describe('the readings between levels', () => {
     await say({ do: 'prompt', at: 50 })
     await $.session.end({ reason: 'resume', sessionId: 'one', resume: { id: 'two' } })
 
-    expect(await say({ do: 'tool', at: 57 })).toBe('headroom: now context 57% (warm, hot at 65%)')
+    expect(await say({ do: 'tool', at: 57 })).toBe('know-your-limits: now context 57% (warm, hot at 65%)')
   })
 
   test('[Success] When: the conversation is cleared ; Should: say nothing about the return to ok', async ($, on) => {
@@ -5595,7 +5712,7 @@ describe('the readings between levels', () => {
     expect(await say({ do: 'prompt', at: 5 })).toBeUndefined()
   })
 
-  test('[Success] When: the reset timer wakes the session ; Should: add no reading to its report and no reset line after it', async ($, on) => {
+  test('[Success] When: the reset timer wakes the session ; Should: add no reading to its report and no reset line after it', { options: { wake_at: 75 } }, async ($, on) => {
     const { say, prompted, clock } = await talk($, on)
 
     await say({ do: 'prompt', at: 50, limits: five(90, HOUR) })
@@ -5603,7 +5720,7 @@ describe('the readings between levels', () => {
 
     expect(prompted).toHaveLength(2)
     expect(prompted[1]).toBeUndefined()
-    expect(await say({ do: 'prompt', at: 50, limits: five(1, 5 * HOUR) })).toBe('headroom: context warm 50%: consider a fresh session at the next natural stop point')
+    expect(await say({ do: 'prompt', at: 50, limits: five(1, 5 * HOUR) })).toBe('know-your-limits: context warm 50%: consider a fresh session at the next natural stop point')
   })
 
   type Seen = { at: number | undefined; limits: SessionRateLimit[] }
@@ -5621,20 +5738,20 @@ describe('the readings between levels', () => {
       woken: { at: 57, limits: five(1, 5 * HOUR) },
       then: [
         { do: 'tool', at: 60, limits: five(1, 5 * HOUR), gets: undefined },
-        { do: 'tool', at: 62, limits: five(1, 5 * HOUR), gets: 'headroom: now context 62% (warm, hot at 65%)' },
+        { do: 'tool', at: 62, limits: five(1, 5 * HOUR), gets: 'know-your-limits: now context 62% (warm, hot at 65%)' },
       ],
     },
     {
       name: '[Success] When: the reset report is the first to give a context above ok ; Should: say later that it is back to ok',
       before: { at: 10, limits: five(90, HOUR) },
       woken: { at: 50, limits: five(1, 5 * HOUR) },
-      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'headroom: context back to ok, 10%' }],
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'know-your-limits: context back to ok, 10%' }],
     },
     {
       name: '[Success] When: the reset report is the first to give a pace above ok ; Should: say later that it is back to ok',
       before: { at: 10, limits: five(90, HOUR) },
       woken: { at: 10, limits: [...five(1, 5 * HOUR), ...seven(70)] },
-      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: 'headroom: 7d pace back to ok, -35%' }],
+      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: 'know-your-limits: 7d pace back to ok, -35%' }],
     },
     {
       name: '[Success] When: the reset report gives a told pace at ok ; Should: say no return to ok after it',
@@ -5646,13 +5763,13 @@ describe('the readings between levels', () => {
       name: '[Success] When: the reset report has no 7d window ; Should: still say later that the 7d pace is back to ok',
       before: { at: 10, limits: [...five(76, HOUR / 4), ...seven(55)] },
       woken: { at: 10, limits: five(1, 5 * HOUR) },
-      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: 'headroom: 7d pace back to ok, -35%' }],
+      then: [{ do: 'prompt', at: 10, limits: [...five(1, 5 * HOUR), ...seven(40)], gets: 'know-your-limits: 7d pace back to ok, -35%' }],
     },
     {
       name: '[Success] When: the reset report has no context figure ; Should: still say later that the context is back to ok',
       before: { at: 50, limits: five(90, HOUR) },
       woken: { at: undefined, limits: five(1, 5 * HOUR) },
-      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'headroom: context back to ok, 10%' }],
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'know-your-limits: context back to ok, 10%' }],
     },
     {
       name: '[Success] When: the reset report has no 5h window ; Should: say no reset line after it',
@@ -5669,15 +5786,15 @@ describe('the readings between levels', () => {
     },
     {
       name: '[Success] When: the reset report gives a context that the margin keeps above ok ; Should: say later that it is back to ok',
-      options: { context_margin: 5 },
+      options: { context_warm_at: 45, context_margin: 5 },
       before: { at: 46, limits: five(90, HOUR) },
       woken: { at: 42, limits: five(1, 5 * HOUR) },
-      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'headroom: context back to ok, 10%' }],
+      then: [{ do: 'prompt', at: 10, limits: five(1, 5 * HOUR), gets: 'know-your-limits: context back to ok, 10%' }],
     },
   ]
 
   for (const row of reports) {
-    test(row.name, { options: row.options ?? {} }, async ($, on) => {
+    test(row.name, { options: { wake_at: 75, ...row.options } }, async ($, on) => {
       const { say, prompted, clock, live } = await talk($, on)
 
       await say({ do: 'prompt', ...row.before })
@@ -5701,7 +5818,7 @@ describe('the readings between levels', () => {
     { name: '[Success] When: the conversation is cleared while a reading is being made ; Should: say nothing about the return to ok', during: 'clear' },
     { name: '[Success] When: the reset report goes out while a reading is being made ; Should: keep what the report said', during: 'wake' },
   ] satisfies { name: string; during: 'clear' | 'wake' }[]) {
-    test(row.name, async ($, on) => {
+    test(row.name, { options: { wake_at: 75 } }, async ($, on) => {
       let isHeld = false
       let release = () => {}
       let seen = { at: 50, limits: five(90, HOUR) }
@@ -5798,7 +5915,7 @@ describe('the readings between levels', () => {
     })
   }
 
-  test('[Success] When: the conversation is cleared while the reset report is being sent ; Should: say nothing about the return to ok', async ($, on) => {
+  test('[Success] When: the conversation is cleared while the reset report is being sent ; Should: say nothing about the return to ok', { options: { wake_at: 75 } }, async ($, on) => {
     let release = () => {}
     const { say, clock, live } = await talk($, on, {
       'prompt.submit': async (_, e) => {
@@ -5824,8 +5941,8 @@ describe('the readings between levels', () => {
   })
 
   for (const row of [
-    { name: '[Fail] When: the usage read failed beside a context line ; Should: still say later that it is back to ok', from: { at: 45, limits: [] }, to: { at: 12, limits: [] }, gets: 'headroom: context back to ok, 12%' },
-    { name: '[Fail] When: the usage read failed beside a pace line ; Should: still say later that it is back to ok', from: { at: 10, limits: seven(55) }, to: { at: 10, limits: seven(40) }, gets: 'headroom: 7d pace back to ok, -33%' },
+    { name: '[Fail] When: the usage read failed beside a context line ; Should: still say later that it is back to ok', from: { at: 45, limits: [] }, to: { at: 12, limits: [] }, gets: 'know-your-limits: context back to ok, 12%' },
+    { name: '[Fail] When: the usage read failed beside a pace line ; Should: still say later that it is back to ok', from: { at: 10, limits: seven(55) }, to: { at: 10, limits: seven(40) }, gets: 'know-your-limits: 7d pace back to ok, -33%' },
   ] satisfies { name: string; from: { at: number; limits: SessionRateLimit[] }; to: { at: number; limits: SessionRateLimit[] }; gets: string }[]) {
     test(row.name, async ($, on) => {
       let isDown = true
@@ -5849,14 +5966,14 @@ describe('the readings between levels', () => {
       before: { at: 45, limits: [] },
       during: { at: 12, limits: seven(55) },
       after: { at: 12, limits: seven(55) },
-      gets: 'headroom: context back to ok, 12%\nheadroom: now 7d pace +22% (warm), out in 2d 20h',
+      gets: 'know-your-limits: context back to ok, 12%\nknow-your-limits: now 7d pace +22% (warm), out in 2d 20h',
     },
     {
       name: '[Fail] When: the usage read fails beside a line with no pace ; Should: still say later that the pace is back to ok',
       before: { at: 10, limits: seven(55) },
       during: { at: 45, limits: [] },
       after: { at: 45, limits: seven(40) },
-      gets: 'headroom: 7d pace back to ok, -33%\nheadroom: now context 45% (warm, hot at 65%)',
+      gets: 'know-your-limits: 7d pace back to ok, -33%\nknow-your-limits: now context 45% (warm, hot at 65%)',
     },
   ] satisfies { name: string; before: { at: number; limits: SessionRateLimit[] }; during: { at: number; limits: SessionRateLimit[] }; after: { at: number; limits: SessionRateLimit[] }; gets: string }[]) {
     test(row.name, async ($, on) => {
@@ -5882,7 +5999,7 @@ describe('the readings between levels', () => {
     const { say, logs } = await talk($, on, { 'session.usage': () => ({ deny: 'usage down' }) })
 
     expect(await say({ do: 'prompt', at: 45 })).toBe(WARM_45)
-    expect(about(logs, ['headroom: the reading for Claude'])).toEqual(['headroom: the reading for Claude could not be made: HooksError: headroom: $.session.usage: usage down'])
+    expect(about(logs, ['know-your-limits: the reading for Claude'])).toEqual(['know-your-limits: the reading for Claude could not be made: HooksError: know-your-limits: $.session.usage: usage down'])
   })
 
   for (const row of [
@@ -5926,7 +6043,7 @@ describe('the readings between levels', () => {
         await say({ do: 'tool', at: 63, limits }),
       ]
 
-      expect(got).toEqual([`${SEVEN_WARM}\nheadroom: now context 57% (warm, hot at 65%)`, undefined, 'headroom: now context 63% (warm, hot at 65%)'])
+      expect(got).toEqual([`${SEVEN_WARM}\nknow-your-limits: now context 57% (warm, hot at 65%)`, undefined, 'know-your-limits: now context 63% (warm, hot at 65%)'])
     })
   }
 
@@ -5976,6 +6093,64 @@ describe('the readings between levels', () => {
       seen = { percent: 5, limits: seven(55) }
 
       expect(await say({ do: 'send', at: 5, limits: seven(55) })).toBe(SEVEN_WARM)
+    })
+  }
+
+  for (const row of [
+    { name: '[Success] When: the conversation is cleared twice with no reading between ; Should: still not repeat the context level line', reason: 'clear', ends: 2, between: [], gets: 'know-your-limits: now context 57% (warm, hot at 65%)' },
+    { name: '[Success] When: another conversation is resumed twice with no reading between ; Should: still not repeat the context level line', reason: 'resume', ends: 2, between: [], gets: 'know-your-limits: now context 57% (warm, hot at 65%)' },
+    { name: '[Success] When: the cleared conversation reads ok before it reaches the old level ; Should: give the level line', reason: 'clear', ends: 1, between: [10], gets: 'know-your-limits: context warm 57%: consider a fresh session at the next natural stop point' },
+    { name: '[Success] When: the resumed conversation reads ok before it reaches the old level ; Should: give the level line', reason: 'resume', ends: 1, between: [10], gets: 'know-your-limits: context warm 57%: consider a fresh session at the next natural stop point' },
+  ] satisfies { name: string; reason: 'clear' | 'resume'; ends: number; between: number[]; gets: string }[]) {
+    test(row.name, async ($, on) => {
+      const { say } = await talk($, on)
+
+      await say({ do: 'prompt', at: 57 })
+
+      for (let i = 0; i < row.ends; i += 1) {
+        await $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+      }
+
+      for (const at of row.between) {
+        await say({ do: 'prompt', at })
+      }
+
+      expect(await say({ do: 'prompt', at: 57 })).toBe(row.gets)
+    })
+  }
+
+  for (const row of [
+    { name: '[Success] When: a measure of the cleared conversation runs after the clear ; Should: repeat no level line in the next reading', reason: 'clear' },
+    { name: '[Success] When: a measure of the conversation left by a resume runs after the resume ; Should: repeat no level line in the next reading', reason: 'resume' },
+  ] satisfies { name: string; reason: 'clear' | 'resume' }[]) {
+    test(row.name, async ($, on) => {
+      const { read, wait } = holdRead()
+      let seen: { percent: number; limits: SessionRateLimit[] } = { percent: 57, limits: seven(55) }
+      const { say, clock } = await talk($, on, {
+        'session.usage': async () => {
+          const value = { startedAt: NOW, context: { window: 1_000_000, percent: seen.percent }, rateLimits: seen.limits }
+
+          await wait()
+
+          return { value }
+        },
+      })
+
+      await say({ do: 'prompt', at: 57, limits: seven(55) })
+      read.isHeld = true
+      seen = { percent: 58, limits: seven(55) }
+      const sent = say({ do: 'subagent', at: 58, limits: seven(55) })
+
+      await clock.advance(1)
+      const queued = say({ do: 'subagent', at: 57, limits: seven(55) })
+
+      await clock.advance(1)
+      await $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+      read.release()
+      await Promise.all([sent, queued])
+      seen = { percent: 57, limits: seven(55) }
+
+      expect(await say({ do: 'prompt', at: 57, limits: seven(55) })).toBe('know-your-limits: now context 57% (warm, hot at 65%), 7d pace +22% (warm), out in 2d 20h')
     })
   }
 
@@ -6034,18 +6209,19 @@ describe('the readings between levels', () => {
 
   type DoorStep = (TalkStep & { gets: string | undefined; answer?: 'drop' | 'break' | 'hold' }) | { do: 'settle'; as: 'enter' | 'drop' } | { do: 'clear' } | { do: 'refuse'; calls: string[] }
 
-  const WARM_50_NOW = 'headroom: now context 50% (warm, hot at 65%)'
-  const HOT_66 = 'headroom: context hot 66%: finish the current piece only, then start a fresh session'
-  const CONTEXT_BURST = 'headroom: context burst, up 15% in the last 1 tool call'
+  const WARM_50_NOW = 'know-your-limits: now context 50% (warm, hot at 65%)'
+  const HOT_66 = 'know-your-limits: context hot 66%: finish the current piece only, then start a fresh session'
+  const CONTEXT_BURST = 'know-your-limits: context burst, up 15% in the last 1 tool call'
 
-  const drops: { name: string; steps: DoorStep[] }[] = [
+  const drops: { name: string; options?: PluginOptions; steps: DoorStep[] }[] = [
     {
       name: '[Fail] When: a prompt with a level line and a burst is dropped ; Should: give both to the next prompt',
+      options: { context_warm_at: 45 },
       steps: [
         { do: 'subagent', at: 42, gets: undefined },
         { do: 'subagent', at: 57, gets: undefined },
-        { do: 'send', at: 57, answer: 'drop', gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
-        { do: 'send', at: 57, gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'send', at: 57, answer: 'drop', gets: `know-your-limits: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'send', at: 57, gets: `know-your-limits: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
       ],
     },
     {
@@ -6073,8 +6249,8 @@ describe('the readings between levels', () => {
       name: '[Fail] When: a prompt with both returns to ok is dropped ; Should: give both to the next prompt',
       steps: [
         { do: 'prompt', at: 50, limits: seven(55), gets: `${WARM_50}\n${SEVEN_WARM}` },
-        { do: 'prompt', at: 10, limits: seven(40), answer: 'drop', gets: 'headroom: context back to ok, 10%\nheadroom: 7d pace back to ok, -33%' },
-        { do: 'prompt', at: 10, limits: seven(40), gets: 'headroom: context back to ok, 10%\nheadroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), answer: 'drop', gets: 'know-your-limits: context back to ok, 10%\nknow-your-limits: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), gets: 'know-your-limits: context back to ok, 10%\nknow-your-limits: 7d pace back to ok, -33%' },
         { do: 'prompt', at: 10, limits: seven(40), gets: undefined },
       ],
     },
@@ -6082,7 +6258,7 @@ describe('the readings between levels', () => {
       name: '[Fail] When: a prompt with a reading is dropped ; Should: count the 5 points from the last value that Claude read',
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
-        { do: 'prompt', at: 49, answer: 'drop', gets: 'headroom: now context 49% (warm, hot at 65%)' },
+        { do: 'prompt', at: 49, answer: 'drop', gets: 'know-your-limits: now context 49% (warm, hot at 65%)' },
         { do: 'tool', at: 50, gets: WARM_50_NOW },
       ],
     },
@@ -6094,7 +6270,7 @@ describe('the readings between levels', () => {
         { do: 'send', at: 45, answer: 'hold', gets: `${WARM_45}\n${CONTEXT_BURST}` },
         { do: 'subagent', at: 66, gets: undefined },
         { do: 'settle', as: 'drop' },
-        { do: 'send', at: 66, gets: `${HOT_66}\n${CONTEXT_BURST}\nheadroom: context burst, up 36% in the last 2 tool calls` },
+        { do: 'send', at: 66, gets: `${HOT_66}\n${CONTEXT_BURST}\nknow-your-limits: context burst, up 36% in the last 2 tool calls` },
       ],
     },
     {
@@ -6119,7 +6295,7 @@ describe('the readings between levels', () => {
       name: '[Fail] When: the conversation is cleared before a prompt with a return to ok is dropped ; Should: say nothing about the old number',
       steps: [
         { do: 'prompt', at: 50, gets: WARM_50 },
-        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'clear' },
         { do: 'settle', as: 'drop' },
         { do: 'prompt', at: 5, gets: undefined },
@@ -6133,7 +6309,7 @@ describe('the readings between levels', () => {
         { do: 'prompt', at: 66, answer: 'hold', gets: HOT_66 },
         { do: 'settle', as: 'drop' },
         { do: 'settle', as: 'enter' },
-        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
@@ -6142,14 +6318,14 @@ describe('the readings between levels', () => {
         { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
         { do: 'tool', at: 66, gets: HOT_66 },
         { do: 'settle', as: 'drop' },
-        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
       name: '[Fail] When: two prompts in flight are both dropped ; Should: count neither as read',
       steps: [
         { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
-        { do: 'prompt', at: 53, answer: 'hold', gets: 'headroom: now context 53% (warm, hot at 65%)' },
+        { do: 'prompt', at: 53, answer: 'hold', gets: 'know-your-limits: now context 53% (warm, hot at 65%)' },
         { do: 'settle', as: 'drop' },
         { do: 'settle', as: 'drop' },
         { do: 'prompt', at: 10, gets: undefined },
@@ -6162,7 +6338,7 @@ describe('the readings between levels', () => {
         { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50_NOW },
         { do: 'settle', as: 'drop' },
         { do: 'settle', as: 'enter' },
-        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
@@ -6171,7 +6347,7 @@ describe('the readings between levels', () => {
         { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50 },
         { do: 'tool', at: 10, gets: undefined },
         { do: 'settle', as: 'enter' },
-        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
@@ -6180,14 +6356,14 @@ describe('the readings between levels', () => {
         { do: 'prompt', at: 10, limits: seven(55), answer: 'hold', gets: SEVEN_WARM },
         { do: 'tool', at: 10, limits: seven(40), gets: undefined },
         { do: 'settle', as: 'enter' },
-        { do: 'tool', at: 10, limits: seven(40), gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'tool', at: 10, limits: seven(40), gets: 'know-your-limits: 7d pace back to ok, -33%' },
       ],
     },
     {
       name: '[Success] When: a tool result comes while a prompt with the return to ok is in flight ; Should: say the return once',
       steps: [
         { do: 'prompt', at: 50, gets: WARM_50 },
-        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'tool', at: 10, gets: undefined },
         { do: 'settle', as: 'enter' },
         { do: 'tool', at: 10, gets: undefined },
@@ -6197,7 +6373,7 @@ describe('the readings between levels', () => {
       name: '[Success] When: a tool result comes while a prompt with the return of the pace is in flight ; Should: say the return once',
       steps: [
         { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
-        { do: 'prompt', at: 10, limits: seven(40), answer: 'hold', gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), answer: 'hold', gets: 'know-your-limits: 7d pace back to ok, -33%' },
         { do: 'tool', at: 10, limits: seven(40), gets: undefined },
         { do: 'settle', as: 'enter' },
         { do: 'tool', at: 10, limits: seven(40), gets: undefined },
@@ -6208,9 +6384,9 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
         { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50_NOW },
-        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'settle', as: 'enter' },
-        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'tool', at: 10, gets: undefined },
       ],
     },
@@ -6219,7 +6395,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
         { do: 'prompt', at: 10, limits: [...five(60), ...seven(55)], answer: 'hold', gets: FIVE_HOT },
-        { do: 'tool', at: 10, limits: [...five(20), ...seven(40)], gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'tool', at: 10, limits: [...five(20), ...seven(40)], gets: 'know-your-limits: 7d pace back to ok, -33%' },
         { do: 'settle', as: 'drop' },
         { do: 'tool', at: 10, limits: [...five(20), ...seven(40)], gets: undefined },
       ],
@@ -6250,7 +6426,7 @@ describe('the readings between levels', () => {
       name: '[Success] When: a tool result gives a level while a prompt with the return to ok is in flight ; Should: say no return after Claude reads that prompt last',
       steps: [
         { do: 'prompt', at: 50, gets: WARM_50 },
-        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'tool', at: 66, gets: HOT_66 },
         { do: 'settle', as: 'enter' },
         { do: 'prompt', at: 10, gets: undefined },
@@ -6260,21 +6436,21 @@ describe('the readings between levels', () => {
       name: '[Fail] When: a tool result gives a level before a prompt with the return to ok is dropped ; Should: count the 5 points from the level',
       steps: [
         { do: 'prompt', at: 50, gets: WARM_50 },
-        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'tool', at: 66, gets: HOT_66 },
         { do: 'settle', as: 'drop' },
         { do: 'tool', at: 70, gets: undefined },
-        { do: 'tool', at: 71, gets: 'headroom: now context 71% (hot, full at 75%)' },
+        { do: 'tool', at: 71, gets: 'know-your-limits: now context 71% (hot, full at 75%)' },
       ],
     },
     {
       name: '[Fail] When: a tool result names the other window before a prompt with the return of the first is dropped ; Should: say later the return of the window named last',
       steps: [
         { do: 'prompt', at: 10, limits: seven(55), gets: SEVEN_WARM },
-        { do: 'prompt', at: 10, limits: seven(40), answer: 'hold', gets: 'headroom: 7d pace back to ok, -33%' },
+        { do: 'prompt', at: 10, limits: seven(40), answer: 'hold', gets: 'know-your-limits: 7d pace back to ok, -33%' },
         { do: 'tool', at: 10, limits: [...five(60), ...seven(40)], gets: FIVE_HOT },
         { do: 'settle', as: 'drop' },
-        { do: 'tool', at: 10, limits: [...five(40), ...seven(40)], gets: 'headroom: 5h pace back to ok, -33%' },
+        { do: 'tool', at: 10, limits: [...five(40), ...seven(40)], gets: 'know-your-limits: 5h pace back to ok, -33%' },
       ],
     },
     {
@@ -6285,7 +6461,7 @@ describe('the readings between levels', () => {
         { do: 'send', at: 50, limits: seven(55), gets: `${WARM_50_NOW}, 7d pace +22% (warm), out in 2d 20h` },
         { do: 'settle', as: 'drop' },
         { do: 'tool', at: 55, limits: seven(55), gets: SEVEN_WARM },
-        { do: 'tool', at: 56, limits: seven(55), gets: 'headroom: now context 56% (warm, hot at 65%)' },
+        { do: 'tool', at: 56, limits: seven(55), gets: 'know-your-limits: now context 56% (warm, hot at 65%)' },
       ],
     },
     {
@@ -6293,7 +6469,7 @@ describe('the readings between levels', () => {
       steps: [
         { do: 'prompt', at: 45, gets: WARM_45 },
         { do: 'prompt', at: 50, answer: 'hold', gets: WARM_50_NOW },
-        { do: 'tool', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'tool', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'settle', as: 'drop' },
         { do: 'tool', at: 10, gets: undefined },
       ],
@@ -6302,35 +6478,36 @@ describe('the readings between levels', () => {
       name: '[Fail] When: a prompt with a return to ok is dropped and the queue refuses the write ; Should: give the return to the next prompt',
       steps: [
         { do: 'prompt', at: 50, gets: WARM_50 },
-        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'refuse', calls: ['set pending'] },
         { do: 'settle', as: 'drop' },
         { do: 'refuse', calls: [] },
-        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
       name: '[Fail] When: a prompt with a return to ok is dropped and the queue refuses the read ; Should: give the return to the next prompt',
       steps: [
         { do: 'prompt', at: 50, gets: WARM_50 },
-        { do: 'prompt', at: 10, answer: 'hold', gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, answer: 'hold', gets: 'know-your-limits: context back to ok, 10%' },
         { do: 'refuse', calls: ['get pending'] },
         { do: 'settle', as: 'drop' },
         { do: 'refuse', calls: [] },
-        { do: 'prompt', at: 10, gets: 'headroom: context back to ok, 10%' },
+        { do: 'prompt', at: 10, gets: 'know-your-limits: context back to ok, 10%' },
       ],
     },
     {
       name: '[Fail] When: a prompt with a level line and a burst is dropped and the queue refuses the write ; Should: give both to the next prompt, once',
+      options: { context_warm_at: 45 },
       steps: [
         { do: 'subagent', at: 42, gets: undefined },
         { do: 'subagent', at: 57, gets: undefined },
-        { do: 'send', at: 57, answer: 'hold', gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'send', at: 57, answer: 'hold', gets: `know-your-limits: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
         { do: 'refuse', calls: ['set pending'] },
         { do: 'settle', as: 'drop' },
         { do: 'refuse', calls: [] },
-        { do: 'send', at: 57, gets: `headroom: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
-        { do: 'send', at: 57, gets: 'headroom: now context 57% (warm, hot at 65%)' },
+        { do: 'send', at: 57, gets: `know-your-limits: context warm 57%: consider a fresh session at the next natural stop point\n${CONTEXT_BURST}` },
+        { do: 'send', at: 57, gets: 'know-your-limits: now context 57% (warm, hot at 65%)' },
       ],
     },
     {
@@ -6413,7 +6590,7 @@ describe('the readings between levels', () => {
   ]
 
   for (const row of drops) {
-    test(row.name, async ($, on) => {
+    test(row.name, { options: row.options ?? {} }, async ($, on) => {
       let refused: string[] = []
       on('state.set', (_, e, next) => (refused.includes(`set ${e.key}`) ? { deny: 'state down' } : next(e)))
       on('state.get', (_, e, next) => (refused.includes(`get ${e.key}`) ? { deny: 'state down' } : next(e)))
@@ -6515,8 +6692,8 @@ describe('the readings between levels', () => {
     door.held.shift()?.('enter')
 
     expect(await sent).toBe(WARM_50)
-    expect(about(logs, ['headroom: the record of what'])).toEqual([
-      'headroom: the record of what a prompt gave Claude could not be settled: HooksError: headroom: $.state.set: told down',
+    expect(about(logs, ['know-your-limits: the record of what'])).toEqual([
+      'know-your-limits: the record of what a prompt gave Claude could not be settled: HooksError: know-your-limits: $.state.set: told down',
     ])
   })
 
@@ -6527,7 +6704,7 @@ describe('the readings between levels', () => {
       answer: 'drop',
       failsAt: 2,
       sent: WARM_50,
-      logged: 'headroom: the record of what a prompt gave Claude could not be settled: HooksError: headroom: $.state.set: told down',
+      logged: 'know-your-limits: the record of what a prompt gave Claude could not be settled: HooksError: know-your-limits: $.state.set: told down',
     },
     {
       name: '[Fail] When: the record cannot be written at a prompt ; Should: send no text, log it and give the line to the next prompt',
@@ -6535,7 +6712,7 @@ describe('the readings between levels', () => {
       answer: 'enter',
       failsAt: 1,
       sent: undefined,
-      logged: 'headroom: the record of what Claude was told could not be written: HooksError: headroom: $.state.set: told down',
+      logged: 'know-your-limits: the record of what Claude was told could not be written: HooksError: know-your-limits: $.state.set: told down',
     },
     {
       name: '[Fail] When: the record cannot be written at a tool result ; Should: send no text, log it and give the line to the next prompt',
@@ -6543,7 +6720,7 @@ describe('the readings between levels', () => {
       answer: 'enter',
       failsAt: 1,
       sent: undefined,
-      logged: 'headroom: the record of what Claude was told could not be written: HooksError: headroom: $.state.set: told down',
+      logged: 'know-your-limits: the record of what Claude was told could not be written: HooksError: know-your-limits: $.state.set: told down',
     },
   ] satisfies { name: string; moment: 'send' | 'tool'; answer: 'enter' | 'drop'; failsAt: number; sent: string | undefined; logged: string }[]) {
     test(row.name, async ($, on) => {
@@ -6564,7 +6741,7 @@ describe('the readings between levels', () => {
       door.answer = row.answer
 
       expect(await say({ do: row.moment, at: 50 })).toBe(row.sent)
-      expect(about(logs, ['headroom: the record of what'])).toEqual([row.logged])
+      expect(about(logs, ['know-your-limits: the record of what'])).toEqual([row.logged])
 
       door.answer = 'enter'
 
@@ -6585,9 +6762,9 @@ describe('the readings between levels', () => {
     door.held.shift()?.('drop')
     await sent
 
-    expect(about(logs, ['headroom: the lines that wait', 'headroom: the record of what'])).toEqual([
-      'headroom: the lines that wait for Claude could not be written: HooksError: headroom: $.state.set: pending down',
-      'headroom: the record of what a prompt gave Claude could not be settled: HooksError: headroom: $.state.set: told down',
+    expect(about(logs, ['know-your-limits: the lines that wait', 'know-your-limits: the record of what'])).toEqual([
+      'know-your-limits: the lines that wait for Claude could not be written: HooksError: know-your-limits: $.state.set: pending down',
+      'know-your-limits: the record of what a prompt gave Claude could not be settled: HooksError: know-your-limits: $.state.set: told down',
     ])
   })
 
@@ -6654,7 +6831,7 @@ describe('the readings between levels', () => {
       store: { get: async () => undefined },
       session: { usage: async () => ({ startedAt: NOW, context: { window: 1_000_000, percent: 10 }, rateLimits: [] }) },
       ui: { panes: async () => [], log: () => {} },
-      command: { register: async () => ({ command: 'headroom' }) },
+      command: { register: async () => ({ command: 'know-your-limits' }) },
       tool: { register: async () => ({ tool: STATUS }) },
       prompt: {
         submit: async (input: { wait?: boolean }) => {
@@ -6672,10 +6849,2090 @@ describe('the readings between levels', () => {
       return { catch: () => undefined }
     }) as unknown as On
 
-    register(collect, {})
+    register(collect, { wake_at: 75 })
     await starts[0]?.(engine, {}, async () => ({}))
     ring()
 
     expect((await submitted).wait).toBe(false)
   })
+})
+
+describe('an answered pace', () => {
+  const at = (percentUsed: number, left = 2.5): SessionRateLimit[] => [{ kind: 'five_hour', percentUsed, resetsAt: resetIn(left * HOUR) }]
+  const week = (percentUsed: number): SessionRateLimit[] => [{ kind: 'seven_day', percentUsed, resetsAt: resetIn(84 * HOUR) }]
+  const rows: { name: string; answers: string[]; steps: [number, SessionRateLimit[]][]; asked: number; ran: string[] }[] = [
+    { name: '[Success] When: hot was answered and the pace falls and comes back ; Should: ask once', answers: ['Continue'], steps: [[10, at(63)], [10, at(50)], [10, at(63)]], asked: 1, ran: ['0', '1', '2'] },
+    { name: '[Success] When: the pace goes from hot to over and back to hot ; Should: ask once per level', answers: ['Continue', 'Continue'], steps: [[10, at(63)], [10, at(70)], [10, at(63)]], asked: 2, ran: ['0', '1', '2'] },
+    { name: '[Success] When: hot was answered with the context full ; Should: not ask again when the pace comes back', answers: ['Continue', 'Continue'], steps: [[80, []], [80, at(63)], [80, at(50)], [80, at(63)]], asked: 2, ran: ['0', '1', '2', '3'] },
+    { name: '[Success] When: the window resets and is hot again ; Should: ask again', answers: ['Continue', 'Continue'], steps: [[10, at(63)], [10, at(58, 2.8)]], asked: 2, ran: ['0', '1'] },
+    { name: '[Success] When: the other window gets hot ; Should: ask for that window', answers: ['Continue', 'Continue'], steps: [[10, at(63)], [10, week(63)]], asked: 2, ran: ['0', '1'] },
+    { name: '[Success] When: the context falls and is full again ; Should: ask again', answers: ['Continue', 'Continue'], steps: [[80, []], [20, []], [80, []]], asked: 2, ran: ['0', '1', '2'] },
+    { name: '[Success] When: hot was blocked and the pace falls and comes back ; Should: ask again', answers: ['Block', 'Block'], steps: [[10, at(63)], [10, at(50)], [10, at(63)]], asked: 2, ran: ['1'] },
+    { name: '[Success] When: hot was blocked and is read again ; Should: keep blocking with no second question', answers: ['Block'], steps: [[10, at(63)], [10, at(63)]], asked: 1, ran: [] },
+    { name: '[Success] When: over was blocked and the pace falls back to the answered hot ; Should: run the tool with no question', answers: ['Continue', 'Block'], steps: [[10, at(63)], [10, at(70)], [10, at(63)]], asked: 2, ran: ['0', '2'] },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { asked, ran, measure, call } = await gate($, on, [...row.answers])
+
+      for (const [i, [percent, limits]] of row.steps.entries()) {
+        await measure(percent, limits)
+        await call(`${i}`)
+      }
+
+      expect(asked).toHaveLength(row.asked)
+      expect(ran).toEqual(row.ran)
+    })
+  }
+})
+
+test('[Success] When: an answered window is the worst again with no tool call in between ; Should: not ask for it again', async ($, on) => {
+  const windows = (five: number, seven: number) => [
+    { kind: 'five_hour', percentUsed: five, resetsAt: resetIn(2.5 * HOUR) },
+    { kind: 'seven_day', percentUsed: seven, resetsAt: resetIn(84 * HOUR) },
+  ]
+  const { asked, ran, measure, call } = await gate($, on)
+
+  await measure(10, windows(63, 30))
+  await call('a')
+  await measure(10, windows(50, 63))
+  await measure(10, windows(63, 30))
+  await call('b')
+
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual(['a', 'b'])
+})
+
+const holdAnswerWrite = (on: On) => {
+  const door = deferred()
+  let isHeld = true
+
+  on('state.set', async (_, e, next) => {
+    if (e.key === 'answered' && isHeld) {
+      isHeld = false
+      await door.promise
+    }
+
+    return next(e)
+  })
+
+  return door
+}
+
+test('[Success] When: a call arrives while the answer is being written ; Should: run it with no second question', async ($, on) => {
+  const door = holdAnswerWrite(on)
+  const { asked, ran, measure, call, clock } = await gate($, on)
+
+  await measure(10, [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }])
+  const waiting = call('a')
+  await clock.advance(1)
+  await call('b')
+  door.resolve('written')
+  await waiting
+
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual(['b', 'a'])
+})
+
+test('[Success] When: the pace rises while the answer is being written ; Should: ask for the higher level', async ($, on) => {
+  const door = holdAnswerWrite(on)
+  const { asked, ran, measure, call, clock } = await gate($, on)
+
+  await measure(10, [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }])
+  const waiting = call('a')
+  await clock.advance(1)
+  await measure(10, [{ kind: 'five_hour', percentUsed: 70, resetsAt: resetIn(2.5 * HOUR) }])
+  door.resolve('written')
+  await waiting
+
+  expect(asked).toHaveLength(2)
+  expect(asked[1]).toContain('5h pace over')
+  expect(ran).toEqual(['a'])
+})
+
+test('[Fail] When: the write of the answer is refused ; Should: keep the answer and not ask again for that level', async ($, on) => {
+  on('state.set', (_, e, next) => (e.key === 'answered' ? { deny: 'disk full' } : next(e)))
+  const hot = [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }]
+  const { asked, ran, logs, measure, call } = await gate($, on)
+
+  await measure(10, hot)
+  await call('a')
+  await measure(10, hot)
+  await call('b')
+
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual(['a', 'b'])
+  expect(logs.filter(text => text.includes('its guard failed'))).toHaveLength(1)
+})
+
+describe('an answered pace and a new session', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; isRead: boolean }[] = [
+    { name: '[Success] When: the session is cleared and read again ; Should: ask again', reason: 'clear', isRead: true },
+    { name: '[Success] When: the session is cleared and not yet read ; Should: ask again', reason: 'clear', isRead: false },
+    { name: '[Success] When: another session is resumed and read ; Should: ask again', reason: 'resume', isRead: true },
+    { name: '[Success] When: another session is resumed and not yet read ; Should: ask again', reason: 'resume', isRead: false },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const stored: Record<string, unknown> = {}
+      on('state.set', (_, e, next) => {
+        stored[e.key] = (e.value as { value: unknown }).value
+
+        return next(e)
+      })
+      const hot = [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }]
+      const { asked, ran, measure, call } = await gate($, on)
+
+      await measure(10, hot)
+      await call('a')
+      await $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+
+      expect([stored.answered, stored.grant]).toEqual([{ context: null, pace: {} }, 'pending'])
+
+      if (row.isRead) {
+        await measure(10, hot)
+      }
+
+      await call('b')
+
+      expect(asked).toHaveLength(2)
+      expect(ran).toEqual(['a', 'b'])
+    })
+  }
+})
+
+test('[Success] When: the session is cleared after a Block answer ; Should: keep blocking with no question', async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, ['Block'])
+
+  await measure(10, [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }])
+  await call('a')
+  await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+  const got = await call('b')
+
+  expect(got.deny).toContain('5h pace hot')
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual([])
+})
+
+test('[Fail] When: the stored levels cannot load as the session is cleared ; Should: end the session and log it', async ($, on) => {
+  on('state.get', (_, e, next) => (e.key === 'levels' ? { deny: 'disk busy' } : next(e)))
+  const { logs } = await gate($, on)
+
+  const ended = await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+
+  expect(ended).toEqual({ sessionId: 'sess-1' })
+  expect(logs.filter(text => text.includes('the answer could not be forgotten') && text.includes('disk busy'))).toHaveLength(1)
+})
+
+test('[Success] When: the worst window moves while its question is open ; Should: record the answer for the window asked about and ask for the other before the call runs', async ($, on) => {
+  const open = deferred()
+  const { asked, ran, measure, call, clock } = await gate($, on, [open.promise, 'Continue'])
+
+  const windows = (five: number, seven: number) => [
+    { kind: 'five_hour', percentUsed: five, resetsAt: resetIn(2.5 * HOUR) },
+    { kind: 'seven_day', percentUsed: seven, resetsAt: resetIn(84 * HOUR) },
+  ]
+
+  await measure(10, windows(63, 30))
+  const waiting = call('a')
+  await clock.advance(1)
+  expect(asked).toHaveLength(1)
+  await measure(10, windows(50, 63))
+  open.resolve('Continue')
+  await waiting
+
+  expect(asked).toHaveLength(2)
+  expect(asked[1]).toContain('know-your-limits: 7d pace hot +70%, out in 2d 1h')
+
+  await measure(10, windows(50, 63))
+  await call('b')
+
+  expect(asked).toHaveLength(2)
+  expect(ran).toEqual(['a', 'b'])
+})
+
+test('[Success] When: the other window became the worst and gets Block ; Should: deny the call that waited', async ($, on) => {
+  const open = deferred()
+  const other = deferred()
+  const { asked, ran, measure, call, clock } = await gate($, on, [open.promise, other.promise])
+
+  await measure(10, [...five(63), ...seven(30)])
+  const waiting = [call('a'), call('b')]
+  await clock.advance(1)
+  await measure(10, [...five(50), ...seven(63)])
+  open.resolve('Continue')
+  await clock.advance(1)
+  other.resolve('Block')
+  const got = await Promise.all(waiting)
+
+  expect(asked).toHaveLength(2)
+  expect(got.map(one => one.deny?.includes('7d pace hot'))).toEqual([true, true])
+  expect(ran).toEqual([])
+})
+
+test('[Success] When: the same window is read again while its question is open ; Should: run the call with no second question', async ($, on) => {
+  const open = deferred()
+  const { asked, ran, measure, call, clock } = await gate($, on, [open.promise])
+
+  await measure(10, five(63))
+  const waiting = call('a')
+  await clock.advance(1)
+  await measure(10, five(64))
+  open.resolve('Continue')
+  await waiting
+
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual(['a'])
+})
+
+test('[Success] When: the stored level has no reset time to answer for ; Should: ask once and run the call', async ($, on) => {
+  on('state.get', (_, e, next) =>
+    e.key === 'levels'
+      ? { value: { value: { shape: 'levels-2', value: { context: null, pace: { ladder: 'pace', level: { name: 'hot', at: 50, action: 'ask' }, value: 70, window: '5h' } } }, version: 0 } }
+      : next(e),
+  )
+  const { asked, ran, call } = await gate($, on, ['Continue', 'dismiss'])
+
+  await call('a')
+
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual(['a'])
+})
+
+test('[Success] When: the stored answer covers the pace level at load ; Should: run the tool with no question', async ($, on) => {
+  const resetAt = NOW + 2.5 * HOUR
+  on('state.get', (_, e, next) =>
+    e.key === 'answered' ? { value: { value: { shape: 'answered-1', value: { context: null, pace: { '5h': { level: 'hot', resetAt } } } }, version: 1 } } : next(e),
+  )
+  const { asked, ran, measure, call } = await gate($, on)
+
+  await measure(10, [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }])
+  await call('a')
+
+  expect(asked).toEqual([])
+  expect(ran).toEqual(['a'])
+})
+
+test('[Success] When: a new window reaches the answered pace level ; Should: ask again', async ($, on) => {
+  const { asked, measure, call } = await gate($, on)
+
+  await measure(10, [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }])
+  await call('a')
+  await measure(10, [{ kind: 'five_hour', percentUsed: 58, resetsAt: resetIn(2.8 * HOUR) }])
+  await call('b')
+
+  expect(asked).toHaveLength(2)
+  expect(asked[1]).toContain('5h pace hot')
+})
+
+test('[Success] When: the pace level that replaced an open question is answered ; Should: not ask for it again', async ($, on) => {
+  const open = deferred()
+  const hot = [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }]
+  const { asked, ran, measure, call, clock } = await gate($, on, [open.promise, 'Continue'])
+
+  await measure(80)
+  const waiting = call('a')
+  await clock.advance(1)
+  expect(asked).toHaveLength(1)
+  await measure(80, hot)
+  open.resolve('Continue')
+  await waiting
+  await measure(80, hot)
+  await call('b')
+
+  expect(asked).toHaveLength(2)
+  expect(ran).toEqual(['a', 'b'])
+})
+
+test('[Success] When: the answer comes after a reload with no new reading ; Should: not ask again at the next one', async ($, on) => {
+  const hot = [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }]
+  let isLoaded = false
+  on('state.get', (_, e, next) => {
+    if (!isLoaded && e.key === 'levels') {
+      return { value: { value: { shape: 'levels-2', value: { context: null, pace: { ladder: 'pace', level: { name: 'hot', at: 50, action: 'ask' }, value: 70, window: '5h' } } }, version: 0 } }
+    }
+
+    return !isLoaded && e.key === 'reading' ? { value: { value: { context: 10, rateLimits: hot }, version: 0 } } : next(e)
+  })
+  const { asked, ran, measure, call } = await gate($, on)
+
+  await call('a')
+  isLoaded = true
+  await measure(10, hot)
+  await call('b')
+
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual(['a', 'b'])
+})
+
+test('[Success] When: a new window arrives while the question is open ; Should: ask again for it', async ($, on) => {
+  const open = deferred()
+  const next = [{ kind: 'five_hour', percentUsed: 60, resetsAt: resetIn(2.8 * HOUR) }]
+  const { asked, measure, call, clock } = await gate($, on, [open.promise, 'Continue'])
+
+  await measure(10, [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }])
+  const waiting = call('a')
+  await clock.advance(1)
+  expect(asked).toHaveLength(1)
+  await measure(10, next)
+  open.resolve('Continue')
+  await waiting
+  await measure(10, next)
+  await call('b')
+
+  expect(asked).toHaveLength(2)
+  expect(asked[1]).toContain('5h pace hot')
+})
+
+test('[Success] When: the person answers Continue and the context then falls ; Should: store each change of the answer and of the grant', async ($, on) => {
+  const stored: Record<string, unknown[]> = { answered: [], grant: [] }
+  on('state.set', (_, e, next) => {
+    stored[e.key]?.push((e.value as { value: unknown }).value)
+
+    return next(e)
+  })
+  const { measure, call } = await gate($, on)
+
+  await measure(80)
+  await call('a')
+  await measure(80)
+  await measure(20)
+
+  expect(stored).toEqual({
+    answered: [{ context: null, pace: {} }, { context: 'full', pace: {} }, { context: null, pace: {} }],
+    grant: ['pending', 'granted', 'pending'],
+  })
+})
+
+test('[Success] When: the answered pace level comes back ; Should: store the grant again', async ($, on) => {
+  const grants: unknown[] = []
+  on('state.set', (_, e, next) => {
+    if (e.key === 'grant') {
+      grants.push((e.value as { value: unknown }).value)
+    }
+
+    return next(e)
+  })
+  const { measure, call } = await gate($, on)
+  const at = (percentUsed: number) => [{ kind: 'five_hour', percentUsed, resetsAt: resetIn(2.5 * HOUR) }]
+
+  await measure(10, at(63))
+  await call('a')
+  await measure(10, at(50))
+  await measure(10, at(63))
+
+  expect(grants).toEqual(['pending', 'granted', 'pending', 'granted'])
+})
+
+test('[Success] When: a 7d burst is on with the defaults ; Should: measure it over 6 hours', async ($, on) => {
+  const resetsAt = resetIn(84 * HOUR)
+  const stored = {
+    burst: { latches: { seven_day: { isOn: true, belowSince: null, litAt: NOW - 2 * 60_000, told: null } }, held: {} },
+    samples: { seven_day: { resetsAt, samples: [{ at: NOW - 6 * HOUR, used: 10 }, { at: NOW, used: 30 }] } },
+  }
+  await simulate($, on, { 'session.usage': usage(20, [{ kind: 'seven_day', percentUsed: 30, resetsAt }]) }, { stored })
+
+  const { result } = await askStatus($)
+
+  expect(String(result)).toContain('over the last 6 hours')
+})
+
+const HOT_PACE = [{ kind: 'five_hour', percentUsed: 63, resetsAt: resetIn(2.5 * HOUR) }]
+const ONLY_HOT_PACE = /^know-your-limits: 5h pace hot [^\n]*$/
+
+describe('the old context level and a new session', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; options: Record<string, string>; rates: SessionRateLimit[]; answer: string; isRead: boolean; pace: string | undefined; asked: number; ran: string[]; denial: RegExp }[] = [
+    { name: '[Success] When: the session is cleared and a call comes before the first reading ; Should: ask nothing about the old context', reason: 'clear', options: {}, rates: [], answer: 'Continue', isRead: false, pace: undefined, asked: 1, ran: ['a', 'b'], denial: /^$/ },
+    { name: '[Success] When: another session is resumed and a call comes before the first reading ; Should: ask nothing about the old context', reason: 'resume', options: {}, rates: [], answer: 'Continue', isRead: false, pace: undefined, asked: 1, ran: ['a', 'b'], denial: /^$/ },
+    { name: '[Success] When: the session is cleared and read with a full context ; Should: ask again', reason: 'clear', options: {}, rates: [], answer: 'Continue', isRead: true, pace: undefined, asked: 2, ran: ['a', 'b'], denial: /^$/ },
+    { name: '[Success] When: another session is resumed and read with a full context ; Should: ask again', reason: 'resume', options: {}, rates: [], answer: 'Continue', isRead: true, pace: undefined, asked: 2, ran: ['a', 'b'], denial: /^$/ },
+    { name: '[Success] When: the session is cleared after a Block for the context alone ; Should: drop the Block', reason: 'clear', options: {}, rates: [], answer: 'Block', isRead: false, pace: undefined, asked: 1, ran: ['b'], denial: /^$/ },
+    { name: '[Success] When: another session is resumed after a Block for the context alone ; Should: drop the Block', reason: 'resume', options: {}, rates: [], answer: 'Block', isRead: false, pace: undefined, asked: 1, ran: ['b'], denial: /^$/ },
+    { name: '[Success] When: the session is cleared after a Block with a pace level that asks ; Should: keep blocking for the pace alone', reason: 'clear', options: {}, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: [], denial: ONLY_HOT_PACE },
+    { name: '[Success] When: another session is resumed after a Block with a pace level that asks ; Should: keep blocking for the pace alone', reason: 'resume', options: {}, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: [], denial: ONLY_HOT_PACE },
+    { name: '[Success] When: the session is cleared after a Block with a pace level that only alerts ; Should: drop the Block', reason: 'clear', options: { pace_hot_action: 'alert' }, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: ['b'], denial: /^$/ },
+    { name: '[Success] When: another session is resumed after a Block with a pace level that only alerts ; Should: drop the Block', reason: 'resume', options: { pace_hot_action: 'alert' }, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: ['b'], denial: /^$/ },
+  ]
+
+  for (const row of rows) {
+    test(row.name, { options: row.options }, async ($, on) => {
+      const stored: Record<string, unknown> = {}
+      on('state.set', (_, e, next) => {
+        stored[e.key] = (e.value as { value: unknown }).value
+
+        return next(e)
+      })
+      const { asked, ran, measure, call } = await gate($, on, [row.answer])
+
+      await measure(80, row.rates)
+      await call('a')
+      await $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      const kept = stored.levels as { context: unknown; pace: { level: { name: string } } | null }
+
+      expect([kept.context, kept.pace?.level.name]).toEqual([null, row.pace])
+
+      if (row.isRead) {
+        await measure(80, row.rates)
+      }
+
+      const got = await call('b')
+
+      expect(asked).toHaveLength(row.asked)
+      expect(ran).toEqual(row.ran)
+      expect(got.deny ?? '').toMatch(row.denial)
+    })
+  }
+})
+
+describe('a question open while the session changes', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; percent: number; rates: SessionRateLimit[]; answer: string; isRead: boolean; asked: number }[] = [
+    { name: '[Success] When: a pace question is answered after the session is cleared ; Should: ask the new session', reason: 'clear', percent: 10, rates: HOT_PACE, answer: 'Continue', isRead: true, asked: 2 },
+    { name: '[Success] When: a pace question is answered after another session is resumed ; Should: ask the new session', reason: 'resume', percent: 10, rates: HOT_PACE, answer: 'Continue', isRead: true, asked: 2 },
+    { name: '[Success] When: a context question is answered after the session is cleared and it reads full ; Should: ask the new session', reason: 'clear', percent: 80, rates: [], answer: 'Continue', isRead: true, asked: 2 },
+    { name: '[Success] When: a context question is answered after another session is resumed and it reads full ; Should: ask the new session', reason: 'resume', percent: 80, rates: [], answer: 'Continue', isRead: true, asked: 2 },
+    { name: '[Success] When: a context question gets Block after the session is cleared ; Should: not block the new session', reason: 'clear', percent: 80, rates: [], answer: 'Block', isRead: false, asked: 1 },
+    { name: '[Success] When: a context question gets Block after another session is resumed ; Should: not block the new session', reason: 'resume', percent: 80, rates: [], answer: 'Block', isRead: false, asked: 1 },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const open = deferred()
+      const { asked, ran, measure, call, clock } = await gate($, on, [open.promise])
+
+      await measure(row.percent, row.rates)
+      const waiting = call('a')
+      await clock.advance(1)
+      await $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      open.resolve(row.answer)
+      await waiting
+
+      if (row.isRead) {
+        await measure(row.percent, row.rates)
+      }
+
+      await call('b')
+
+      expect(asked).toHaveLength(row.asked)
+      expect(ran).toEqual(['a', 'b'])
+    })
+  }
+})
+
+describe('a typed text given after the session changed', () => {
+  const rows: { name: string; reason: 'clear' | 'resume' }[] = [
+    { name: '[Success] When: a text is typed after the session is cleared ; Should: hold the call that waited and ask the new session nothing', reason: 'clear' },
+    { name: '[Success] When: a text is typed after another session is resumed ; Should: hold the call that waited and ask the new session nothing', reason: 'resume' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const open = deferred()
+      const { asked, ran, measure, call, clock } = await gate($, on, [open.promise])
+
+      await measure(80)
+      const waiting = call('a')
+      await clock.advance(1)
+      await $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      open.resolve('stop')
+
+      expect((await waiting).deny).toBe(heldBy('stop'))
+
+      await call('b')
+
+      expect(asked).toHaveLength(1)
+      expect(ran).toEqual(['b'])
+    })
+  }
+})
+
+describe('a reading still being made while the session changes', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: string }[] = [
+    { name: '[Success] When: the session is cleared before the old reading sets the levels ; Should: drop its context and keep its pace', reason: 'clear', heldAt: 'held' },
+    { name: '[Success] When: another session is resumed before the old reading sets the levels ; Should: drop its context and keep its pace', reason: 'resume', heldAt: 'held' },
+    { name: '[Success] When: the session is cleared before the old reading stores the levels ; Should: drop its context and keep its pace', reason: 'clear', heldAt: 'reading' },
+    { name: '[Success] When: another session is resumed before the old reading stores the levels ; Should: drop its context and keep its pace', reason: 'resume', heldAt: 'reading' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const door = deferred()
+      const stored: Record<string, unknown> = {}
+      let isArmed = false
+      on('state.set', async (_, e, next) => {
+        if (isArmed && e.key === row.heldAt) {
+          isArmed = false
+          await door.promise
+        }
+
+        stored[e.key] = (e.value as { value: unknown }).value
+
+        return next(e)
+      })
+      const { asked, ran, measure, call, clock } = await gate($, on)
+
+      await measure(80, HOT_PACE)
+      await call('a')
+      isArmed = true
+      const reading = measure(80, HOT_PACE)
+      await clock.advance(1)
+      const ended = $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      await clock.advance(1)
+      door.resolve('written')
+      await reading
+      await ended
+      await call('b')
+      const kept = stored.levels as { context: unknown; pace: { level: { name: string } } | null }
+
+      expect([kept.context, kept.pace?.level.name]).toEqual([null, 'hot'])
+      expect(asked).toHaveLength(2)
+      expect(asked[1]).not.toContain('context full')
+      expect(ran).toEqual(['a', 'b'])
+    })
+  }
+})
+
+const heldWrite = (on: On) => {
+  const door = deferred()
+  const hold: { key: string } = { key: '' }
+
+  on('state.set', async (_, e, next) => {
+    if (e.key === hold.key) {
+      hold.key = ''
+      await door.promise
+    }
+
+    return next(e)
+  })
+
+  return { hold, release: () => door.resolve('written') }
+}
+
+describe('the margin of the old context and a new session', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: string }[] = [
+    { name: '[Success] When: the session is cleared and reads under the old level but within its margin ; Should: ask nothing', reason: 'clear', heldAt: '' },
+    { name: '[Success] When: another session is resumed and reads under the old level but within its margin ; Should: ask nothing', reason: 'resume', heldAt: '' },
+    { name: '[Success] When: a reading still to set the margin lands after the clear ; Should: ask nothing', reason: 'clear', heldAt: 'samples' },
+    { name: '[Success] When: a reading still to set the margin lands after the resume ; Should: ask nothing', reason: 'resume', heldAt: 'samples' },
+    { name: '[Success] When: a reading is writing the margin as the session is cleared ; Should: ask nothing', reason: 'clear', heldAt: 'held' },
+    { name: '[Success] When: a reading is writing the margin as another session is resumed ; Should: ask nothing', reason: 'resume', heldAt: 'held' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, { options: { context_margin: 10 } }, async ($, on) => {
+      const { hold, release } = heldWrite(on)
+      const { asked, ran, measure, call, clock } = await gate($, on)
+
+      await measure(80)
+      await call('a')
+      hold.key = row.heldAt
+      const reading = measure(80)
+      await clock.advance(1)
+      const ended = $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      await clock.advance(1)
+      release()
+      await reading
+      await ended
+      await measure(70)
+      await call('b')
+
+      expect(asked).toHaveLength(1)
+      expect(ran).toEqual(['a', 'b'])
+    })
+  }
+})
+
+describe('a stale reading while the session is still ending', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; endHeldAt: string }[] = [
+    { name: '[Success] When: a stale reading lands while the clear drops the waiting lines ; Should: repeat no level line', reason: 'clear', endHeldAt: 'pending' },
+    { name: '[Success] When: a stale reading lands while the resume drops the waiting lines ; Should: repeat no level line', reason: 'resume', endHeldAt: 'pending' },
+    { name: '[Success] When: a stale reading lands while the clear forgets what Claude was told ; Should: repeat no level line', reason: 'clear', endHeldAt: 'told' },
+    { name: '[Success] When: a stale reading lands while the resume forgets what Claude was told ; Should: repeat no level line', reason: 'resume', endHeldAt: 'told' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const doors = { reading: deferred(), ending: deferred() }
+      const hold = { reading: '', ending: '' }
+
+      on('state.set', async (_, e, next) => {
+        const which = e.key === hold.reading ? 'reading' : e.key === hold.ending ? 'ending' : null
+
+        if (which !== null) {
+          hold[which] = ''
+          await doors[which].promise
+        }
+
+        return next(e)
+      })
+      const { say, clock } = await talk($, on)
+
+      await say({ do: 'prompt', at: 57 })
+      hold.reading = 'samples'
+      const stale = say({ do: 'measure', at: 57 })
+      await clock.advance(1)
+      hold.ending = row.endHeldAt
+      const ended = $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+      await clock.advance(1)
+      doors.reading.resolve('written')
+      await clock.advance(1)
+      doors.ending.resolve('written')
+      await stale
+      await ended
+
+      expect(await say({ do: 'prompt', at: 57 })).toBe('know-your-limits: now context 57% (warm, hot at 65%)')
+    })
+  }
+})
+
+describe('the context burst of the old conversation', () => {
+  const WARM_57 = 'know-your-limits: context warm 57%: consider a fresh session at the next natural stop point'
+  const NEW_BURST = 'know-your-limits: context burst, up 15% in the last 1 tool call'
+  const rows: { name: string; reason: 'clear' | 'resume'; before: number[]; heldAt: string; after: number[]; gets: (string | undefined)[] }[] = [
+    { name: '[Success] When: a cleared session reads fuller than the old one ; Should: tell no burst', reason: 'clear', before: [10], heldAt: '', after: [57], gets: [WARM_57] },
+    { name: '[Success] When: a resumed conversation reads fuller than the old one ; Should: tell no burst', reason: 'resume', before: [10], heldAt: '', after: [57], gets: [WARM_57] },
+    { name: '[Success] When: the old burst was lit and the cleared session fills fast ; Should: tell its own burst', reason: 'clear', before: [10, 30], heldAt: '', after: [5, 20], gets: [undefined, NEW_BURST] },
+    { name: '[Success] When: the old burst was lit and the resumed conversation fills fast ; Should: tell its own burst', reason: 'resume', before: [10, 30], heldAt: '', after: [5, 20], gets: [undefined, NEW_BURST] },
+    { name: '[Success] When: an old tool reading is still to count its call as the session is cleared ; Should: not light the old burst again', reason: 'clear', before: [10, 30], heldAt: 'calls', after: [5, 20], gets: [undefined, NEW_BURST] },
+    { name: '[Success] When: an old tool reading is still to count its call as another session is resumed ; Should: not light the old burst again', reason: 'resume', before: [10, 30], heldAt: 'calls', after: [5, 20], gets: [undefined, NEW_BURST] },
+    { name: '[Success] When: an old tool reading is writing the burst as the session is cleared ; Should: not light the old burst again', reason: 'clear', before: [10, 30], heldAt: 'latches', after: [5, 20], gets: [undefined, NEW_BURST] },
+    { name: '[Success] When: an old tool reading is writing the burst as another session is resumed ; Should: not light the old burst again', reason: 'resume', before: [10, 30], heldAt: 'latches', after: [5, 20], gets: [undefined, NEW_BURST] },
+    { name: '[Success] When: an old tool reading has yet to start as the session is cleared ; Should: not count from the old fill', reason: 'clear', before: [10], heldAt: 'samples', after: [57], gets: [WARM_57] },
+    { name: '[Success] When: an old tool reading has yet to start as another session is resumed ; Should: not count from the old fill', reason: 'resume', before: [10], heldAt: 'samples', after: [57], gets: [WARM_57] },
+    { name: '[Success] When: an old tool reading is writing the trail as the session is cleared ; Should: not count from the old fill', reason: 'clear', before: [10], heldAt: 'trail', after: [57], gets: [WARM_57] },
+    { name: '[Success] When: an old tool reading is writing the trail as another session is resumed ; Should: not count from the old fill', reason: 'resume', before: [10], heldAt: 'trail', after: [57], gets: [WARM_57] },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { hold, release } = heldWrite(on)
+      const { say, clock } = await talk($, on)
+      const last = row.before.at(-1)
+
+      for (const at of row.before) {
+        await say({ do: 'subagent', at })
+      }
+
+      hold.key = row.heldAt
+      const stale = say({ do: 'subagent', at: last })
+      await clock.advance(1)
+      const ended = $.session.end({ reason: row.reason, sessionId: 'one', resume: { id: 'one' } })
+      await clock.advance(1)
+      release()
+      await stale
+      await ended
+      const got: (string | undefined)[] = []
+
+      for (const at of row.after) {
+        got.push(await say({ do: 'tool', at }))
+      }
+
+      expect(got).toEqual(row.gets)
+    })
+  }
+})
+
+describe('a clearing that fails for one piece', () => {
+  const rows: { name: string; key: string; what: string }[] = [
+    { name: '[Fail] When: the record of what Claude was told cannot be cleared ; Should: log it and clear the rest', key: 'told', what: 'record of what Claude was told' },
+    { name: '[Fail] When: the margin of the context level cannot be cleared ; Should: log it and clear the rest', key: 'held', what: 'context level' },
+    { name: '[Fail] When: the context burst cannot be cleared ; Should: log it and clear the rest', key: 'latches', what: 'context burst' },
+    { name: '[Fail] When: the context trail cannot be cleared ; Should: log it and clear the rest', key: 'trail', what: 'context trail' },
+    { name: '[Fail] When: the reset timer cannot be cleared ; Should: log it and clear the rest', key: 'armedFor', what: 'reset timer' },
+    { name: '[Fail] When: the answer cannot be cleared ; Should: log it and clear the rest', key: 'answered', what: 'answer' },
+    { name: '[Fail] When: the levels cannot be cleared ; Should: log it and clear the rest', key: 'levels', what: 'active context level' },
+    { name: '[Fail] When: the grant cannot be cleared ; Should: log it and clear the rest', key: 'grant', what: 'grant' },
+    { name: '[Fail] When: the last context figure cannot be cleared ; Should: log it and clear the rest', key: 'reading', what: 'context figure' },
+    { name: '[Fail] When: the cache mark cannot be cleared ; Should: log it and clear the rest', key: 'main', what: 'prompt cache' },
+    { name: '[Fail] When: the idle subagents cannot be cleared ; Should: log it and clear the rest', key: 'implementers', what: 'idle subagents' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      let isDown = false
+      const written: string[] = []
+
+      on('state.set', (_, e, next) => {
+        if (isDown && e.key === row.key) {
+          return { deny: 'disk busy' }
+        }
+
+        written.push(e.key)
+
+        return next(e)
+      })
+      const { logs, measure } = await gate($, on)
+
+      await measure(80)
+      written.length = 0
+      isDown = true
+      const ended = await $.session.end({ reason: 'clear', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+
+      expect(ended).toEqual({ sessionId: 'sess-1' })
+      expect(about(logs, ['know-your-limits: the '])).toEqual([`know-your-limits: the ${row.what} could not be forgotten: HooksError: know-your-limits: $.state.set: disk busy`])
+      expect(['told', 'held', 'latches', 'trail', 'armedFor', 'answered', 'levels', 'grant', 'reading', 'main', 'implementers'].filter(key => !written.includes(key))).toEqual([row.key])
+    })
+  }
+})
+
+describe('the margin of the pace and a new session', () => {
+  const rows: { name: string; reason: 'clear' | 'resume' }[] = [
+    { name: '[Success] When: the session is cleared and reads under the pace level but within its margin ; Should: keep the level', reason: 'clear' },
+    { name: '[Success] When: another session is resumed and reads under the pace level but within its margin ; Should: keep the level', reason: 'resume' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { asked, measure, call } = await gate($, on)
+
+      await measure(10, HOT_PACE)
+      await call('a')
+      await $.session.end({ reason: row.reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+      await measure(10, [{ kind: 'five_hour', percentUsed: 59, resetsAt: resetIn(2.5 * HOUR) }])
+      await call('b')
+
+      expect(asked).toHaveLength(2)
+      expect(asked[1]).toContain('5h pace hot')
+    })
+  }
+})
+
+const endAs = ($: Engine, reason: 'clear' | 'resume') => $.session.end({ reason, sessionId: 'sess-1', resume: { id: 'sess-1' } })
+
+const heldEnd = () => {
+  const door = deferred()
+  const hold = { isOn: false }
+  const over: Overrides = {
+    'session.end': async (_, e) => {
+      if (hold.isOn) {
+        await door.promise
+      }
+
+      return { sessionId: e.sessionId }
+    },
+  }
+
+  return { hold, over, release: () => door.resolve('ended') }
+}
+
+describe('a reading that starts while the session is still ending', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: string; isEndHeld: boolean; by: 'measure' | 'tool' }[] = [
+    { name: '[Success] When: a measure starts while the clear is forgetting ; Should: ask nothing until the new conversation is read', reason: 'clear', heldAt: 'trail', isEndHeld: false, by: 'measure' },
+    { name: '[Success] When: a measure starts while the resume is forgetting ; Should: ask nothing until the new conversation is read', reason: 'resume', heldAt: 'trail', isEndHeld: false, by: 'measure' },
+    { name: '[Success] When: a tool result is read while the clear is forgetting ; Should: ask nothing until the new conversation is read', reason: 'clear', heldAt: 'trail', isEndHeld: false, by: 'tool' },
+    { name: '[Success] When: a tool result is read while the resume is forgetting ; Should: ask nothing until the new conversation is read', reason: 'resume', heldAt: 'trail', isEndHeld: false, by: 'tool' },
+    { name: '[Success] When: a measure starts after the clear forgot and before the end settles ; Should: ask nothing until the new conversation is read', reason: 'clear', heldAt: '', isEndHeld: true, by: 'measure' },
+    { name: '[Success] When: a measure starts after the resume forgot and before the end settles ; Should: ask nothing until the new conversation is read', reason: 'resume', heldAt: '', isEndHeld: true, by: 'measure' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { hold, release } = heldWrite(on)
+      const end = heldEnd()
+      const { asked, ran, measure, call, clock } = await gate($, on, [], ['terminal'], end.over)
+
+      await measure(80)
+      await call('a')
+      hold.key = row.heldAt
+      end.hold.isOn = row.isEndHeld
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      const stale = row.by === 'measure' ? measure(80) : $.classic.PostToolUse({ tool_name: 'Read', tool_input: {}, tool_response: {}, tool_use_id: 't', agent_id: A })
+      await clock.advance(1)
+      release()
+      end.release()
+      await stale
+      await ended
+      await call('b')
+
+      expect(asked).toHaveLength(1)
+
+      await measure(80)
+      await call('c')
+
+      expect(asked).toHaveLength(2)
+      expect(ran).toEqual(['a', 'b', 'c'])
+    })
+  }
+
+  test('[Fail] When: the end of the old session fails halfway ; Should: still count the next reading for the new conversation', async ($, on) => {
+    let isDown = false
+    on('state.get', (_, e, next) => (isDown && e.key === 'history' ? { deny: 'disk busy' } : next(e)))
+    const { asked, measure, call } = await gate($, on)
+
+    await measure(80)
+    await call('a')
+    isDown = true
+    await endAs($, 'clear').catch(() => undefined)
+    isDown = false
+    await measure(80)
+    await call('b')
+
+    expect(asked).toHaveLength(2)
+  })
+})
+
+describe('a pace Block and a stale reading while the session is still ending', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: string }[] = [
+    { name: '[Success] When: a reading from before the clear lands while it forgets ; Should: keep blocking for the pace alone', reason: 'clear', heldAt: 'samples' },
+    { name: '[Success] When: a reading from before the resume lands while it forgets ; Should: keep blocking for the pace alone', reason: 'resume', heldAt: 'samples' },
+    { name: '[Success] When: a reading starts while the clear forgets ; Should: keep blocking for the pace alone', reason: 'clear', heldAt: '' },
+    { name: '[Success] When: a reading starts while the resume forgets ; Should: keep blocking for the pace alone', reason: 'resume', heldAt: '' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const doors: Record<string, ReturnType<typeof deferred>> = {}
+      on('state.set', async (_, e, next) => {
+        const door = doors[e.key]
+
+        delete doors[e.key]
+        await door?.promise
+
+        return next(e)
+      })
+      const { asked, ran, measure, call, clock } = await gate($, on, ['Block'])
+
+      await measure(80, HOT_PACE)
+      await call('a')
+      const reading = deferred()
+      const ending = deferred()
+
+      if (row.heldAt !== '') {
+        doors[row.heldAt] = reading
+      }
+
+      const before = row.heldAt === '' ? undefined : measure(80, HOT_PACE)
+      await clock.advance(1)
+      doors.pending = ending
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      const during = row.heldAt === '' ? measure(80, HOT_PACE) : undefined
+      reading.resolve('written')
+      await clock.advance(1)
+      ending.resolve('written')
+      await before
+      await during
+      await ended
+      const got = await call('b')
+
+      expect(got.deny ?? '').toMatch(ONLY_HOT_PACE)
+      expect(asked).toHaveLength(1)
+      expect(ran).toEqual([])
+    })
+  }
+})
+
+test('[Fail] When: the reset timer cannot be cleared ; Should: still ask the new conversation about its own context', async ($, on) => {
+  let isDown = false
+  on('state.set', (_, e, next) => (isDown && e.key === 'armedFor' ? { deny: 'disk busy' } : next(e)))
+  const { asked, measure, call } = await gate($, on)
+
+  await measure(80)
+  await call('a')
+  isDown = true
+  await endAs($, 'clear').catch(() => undefined)
+  await measure(80)
+  await call('b')
+
+  expect(asked).toHaveLength(2)
+})
+
+const textOfBand = async (ui: Pick<Mounted, 'find'>): Promise<string> => (await ui.find({ type: 'Text', text: /^[●○]{4} +│/ }))?.text ?? ''
+
+const cardOf = async (ui: Pick<Mounted, 'find'>): Promise<string[]> =>
+  Promise.all(
+    ['level', 'cache', 'if cold'].map(async name => {
+      const found = await ui.find({ type: 'Text', text: new RegExp(`^${name} .*(n/a|full|warm <|rewrites)`) })
+
+      return found?.text.replace(/\s+/g, ' ').trim() ?? ''
+    }),
+  )
+
+describe('the context figure and the cache mark of the old conversation', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: string; endHeldAt: string }[] = [
+    { name: '[Success] When: the session is cleared ; Should: draw no context and no cache mark until the first reading', reason: 'clear', heldAt: '', endHeldAt: '' },
+    { name: '[Success] When: another session is resumed ; Should: draw no context and no cache mark until the first reading', reason: 'resume', heldAt: '', endHeldAt: '' },
+    { name: '[Success] When: a reading has yet to write as the session is cleared ; Should: draw neither', reason: 'clear', heldAt: 'samples', endHeldAt: '' },
+    { name: '[Success] When: a reading has yet to write as another session is resumed ; Should: draw neither', reason: 'resume', heldAt: 'samples', endHeldAt: '' },
+    { name: '[Success] When: a reading is writing the figure as the session is cleared ; Should: draw neither', reason: 'clear', heldAt: 'reading', endHeldAt: '' },
+    { name: '[Success] When: a reading is writing the figure as another session is resumed ; Should: draw neither', reason: 'resume', heldAt: 'reading', endHeldAt: '' },
+    { name: '[Success] When: a reading is writing the cache as the session is cleared ; Should: draw neither', reason: 'clear', heldAt: 'main', endHeldAt: '' },
+    { name: '[Success] When: a reading is writing the cache as another session is resumed ; Should: draw neither', reason: 'resume', heldAt: 'main', endHeldAt: '' },
+    { name: '[Success] When: a reading starts while the clear forgets ; Should: draw neither', reason: 'clear', heldAt: '', endHeldAt: 'implementers' },
+    { name: '[Success] When: a reading starts while the resume forgets ; Should: draw neither', reason: 'resume', heldAt: '', endHeldAt: 'implementers' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const doors = { reading: deferred(), ending: deferred() }
+      const hold = { reading: '', ending: '' }
+      on('state.set', async (_, e, next) => {
+        const which = e.key === hold.reading ? 'reading' : e.key === hold.ending ? 'ending' : null
+
+        if (which !== null) {
+          hold[which] = ''
+          await doors[which].promise
+        }
+
+        return next(e)
+      })
+      const { logs, clock } = await harness($, on)
+      const measure = (percent: number, ttl: number) =>
+        $.session.measure({ context: { window: 1_000_000, percent }, rateLimits: HOT_PACE, promptCache: warmFor(ttl), changed: ['context', 'promptCache'] })
+
+      await measure(80, 3.5 * MIN)
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+      expect(await textOfBand(band)).toMatch(/^●●●● .*5h ▲70%!!.*↵ <4m/)
+      expect(await cardOf(pane)).toEqual(['level full', 'cache warm <4m (5m)', 'if cold rewrites 150k'])
+
+      hold.reading = row.heldAt
+      const before = row.heldAt === '' ? undefined : measure(81, 2.5 * MIN)
+      await clock.advance(1)
+      hold.ending = row.endHeldAt
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      const during = row.endHeldAt === '' ? undefined : measure(81, 2.5 * MIN)
+      await clock.advance(1)
+      doors.reading.resolve('written')
+      doors.ending.resolve('written')
+      await before
+      await during
+      await ended
+
+      expect(await textOfBand(band)).toMatch(/^○○○○ .*5h ▲70%!!/)
+      expect(await textOfBand(band)).not.toContain('↵')
+      expect(await cardOf(pane)).toEqual(['level n/a', 'cache n/a', 'if cold n/a'])
+
+      await measure(40, 1.5 * MIN)
+
+      expect(await textOfBand(band)).toMatch(/^●●○○ .*5h ▲70%!!.*↵ <2m/)
+      expect(about(logs, ['know-your-limits: the '])).toEqual([])
+      await band.unmount()
+      await pane.unmount()
+    })
+  }
+})
+
+describe('a cache redraw that reads the usage across the end of the session', () => {
+  const rows: { name: string; reason: 'clear' | 'resume' }[] = [
+    { name: '[Success] When: the session is cleared before the usage arrives ; Should: draw no cache mark', reason: 'clear' },
+    { name: '[Success] When: another session is resumed before the usage arrives ; Should: draw no cache mark', reason: 'resume' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const door = deferred()
+      let reads = 0
+      const { clock } = await harness($, on, {
+        'session.usage': async () => {
+          reads += 1
+          await door.promise
+
+          return { value: { startedAt: NOW, context: { window: 1_000_000, percent: 80 }, rateLimits: HOT_PACE, promptCache: warmFor(4 * MIN) } }
+        },
+      }, { env: {} })
+      await $.session.measure({ context: { window: 1_000_000, percent: 80 }, rateLimits: HOT_PACE, promptCache: warmFor(4 * MIN), changed: ['context', 'promptCache'] })
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+      expect(await textOfBand(band)).toContain('↵ <5m')
+
+      reads = 0
+      await clock.advance(1)
+
+      expect(reads).toBe(1)
+
+      await endAs($, row.reason)
+      door.resolve('read')
+      await clock.advance(1)
+
+      expect(await textOfBand(band)).not.toContain('↵')
+      await band.unmount()
+    })
+  }
+})
+
+test('[Success] When: another session is resumed while the reset report reads its usage ; Should: send no report and say nothing about the return to ok', { options: { wake_at: 75 } }, async ($, on) => {
+  const door = deferred()
+  let isHeld = false
+  let now: { percent: number; limits: SessionRateLimit[] } = { percent: 50, limits: five(90, HOUR) }
+  const { say, clock, prompted } = await talk($, on, {
+    'process.hookEnv': () => ({ value: {} }),
+    'session.usage': async () => {
+      const value = { startedAt: NOW, context: { window: 1_000_000, percent: now.percent }, rateLimits: now.limits }
+
+      if (isHeld) {
+        await door.promise
+      }
+
+      return { value }
+    },
+  })
+
+  await say({ do: 'prompt', at: 50, limits: five(90, HOUR) })
+  now = { percent: 50, limits: [] }
+  isHeld = true
+  await clock.advance(HOUR + 60_000)
+  await endAs($, 'resume')
+  isHeld = false
+  door.resolve('read')
+  await clock.advance(1)
+
+  expect(prompted).toHaveLength(1)
+
+  now = { percent: 10, limits: [] }
+
+  expect(await say({ do: 'prompt', at: 10 })).toBeUndefined()
+})
+
+describe('the idle subagents of the old conversation', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; edits: 'before' | 'across' | 'during' }[] = [
+    { name: '[Success] When: the session is cleared ; Should: drop them from the status, the row, the panel and the note', reason: 'clear', edits: 'before' },
+    { name: '[Success] When: another session is resumed ; Should: drop them from the status, the row, the panel and the note', reason: 'resume', edits: 'before' },
+    { name: '[Success] When: a first edit is being recorded as the session is cleared ; Should: record nothing', reason: 'clear', edits: 'across' },
+    { name: '[Success] When: a first edit is being recorded as another session is resumed ; Should: record nothing', reason: 'resume', edits: 'across' },
+    { name: '[Success] When: a first edit comes before the clear settles ; Should: record nothing', reason: 'clear', edits: 'during' },
+    { name: '[Success] When: a first edit comes before the resume settles ; Should: record nothing', reason: 'resume', edits: 'during' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const door = deferred()
+      const end = heldEnd()
+      const listed = [agent(A, 'impl-a'), agent(B, 'reviewer-b')]
+      let isHeld = false
+      const { clock } = await harness($, on, {
+        ...end.over,
+        'agent.list': async () => {
+          if (isHeld) {
+            isHeld = false
+            await door.promise
+          }
+
+          return { value: listed }
+        },
+      })
+      const edit = (agentId = A) => $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: 'edit', agentId })
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+      const seen = async () => [
+        String((await askStatus($)).result).includes('impl-'),
+        (await band.find({ type: 'Text', text: /⟲/ })) !== undefined,
+        (await pane.find({ type: 'Text', text: /^subagents/ })) !== undefined,
+        (await $.agent.report(toMain(B))).text !== 'done',
+      ]
+
+      if (row.edits === 'before') {
+        await edit()
+        await $.agent.report(toMain(A))
+
+        expect(await seen()).toEqual([true, true, true, true])
+      }
+
+      isHeld = row.edits === 'across'
+      end.hold.isOn = row.edits === 'during'
+      const across = row.edits === 'across' ? edit() : undefined
+      await clock.advance(1)
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      const during = row.edits === 'during' ? edit() : undefined
+      await clock.advance(1)
+      door.resolve('listed')
+      end.release()
+      await across
+      await during
+      await ended
+
+      if (row.edits !== 'before') {
+        await $.agent.report(toMain(A))
+      }
+
+      expect(await seen()).toEqual([false, false, false, false])
+
+      listed.push(agent('agentccc3333', 'impl-c'))
+      await edit('agentccc3333')
+      await $.agent.report(toMain('agentccc3333'))
+
+      expect(await seen()).toEqual([true, true, true, true])
+      await band.unmount()
+      await pane.unmount()
+    })
+  }
+})
+
+describe('the subagents the new conversation is handed to ignore', () => {
+  const C = 'agentccc3333'
+  const rows: { name: string; reason: 'clear' | 'resume'; edited: string[]; listed: string[] | null; ignored: string[] }[] = [
+    { name: '[Success] When: the session is cleared ; Should: hand over the listed subagent', reason: 'clear', edited: [], listed: [A], ignored: [A] },
+    { name: '[Success] When: another session is resumed ; Should: hand over the listed subagent', reason: 'resume', edited: [], listed: [A], ignored: [A] },
+    { name: '[Success] When: a recorded subagent is no longer listed as the session is cleared ; Should: hand over it and the listed one', reason: 'clear', edited: [A], listed: [C], ignored: [A, C] },
+    { name: '[Fail] When: the subagents cannot be listed as the session is cleared ; Should: hand over the recorded one', reason: 'clear', edited: [A], listed: null, ignored: [A] },
+    { name: '[Fail] When: the subagents cannot be listed as another session is resumed ; Should: hand over the recorded one', reason: 'resume', edited: [A], listed: null, ignored: [A] },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const all = [A, C].map(id => agent(id, `impl-${id.slice(5, 6)}`))
+      let listed: string[] | null = [A, C]
+      const { to, at } = await swapWorld($, on, { 'agent.list': () => (listed === null ? { deny: 'list down' } : { value: all.filter(one => listed?.includes(one.id)) }) })
+      const edit = (agentId: string) => $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: 'edit', agentId })
+
+      for (const id of row.edited) {
+        await edit(id)
+      }
+
+      listed = row.listed
+      await to(row.reason)
+      listed = [A, C]
+
+      expect([...((at('ignored') as string[] | undefined) ?? [])].sort()).toEqual(row.ignored)
+
+      await edit(A)
+
+      expect((await $.agent.report(toMain(A))).text).toBe('done')
+    })
+  }
+})
+
+describe('a subagent the old conversation left running and a mod loaded again', () => {
+  const rows: { name: string; ends: ('clear' | 'resume')[] }[] = [
+    { name: '[Success] When: it edits after the reload ; Should: not record it', ends: [] },
+    { name: '[Success] When: it edits after the reload and a clear ; Should: not record it', ends: ['clear'] },
+    { name: '[Success] When: it edits after the reload and a resume ; Should: not record it', ends: ['resume'] },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      let isWritten = false
+      on('state.set', (_, e, next) => {
+        isWritten = isWritten || e.key === 'ignored'
+
+        return next(e)
+      })
+      on('state.get', (_, e, next) => (e.key === 'ignored' && !isWritten ? { value: { value: [A], version: 0 } } : next(e)))
+      let listed: string[] = []
+      await harness($, on, { 'agent.list': () => ({ value: listed.map(id => agent(id, 'impl-a')) }) })
+
+      for (const reason of row.ends) {
+        await endAs($, reason)
+        await $.session.load({})
+      }
+
+      listed = [A]
+      await $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: 'edit', agentId: A })
+
+      expect((await $.agent.report(toMain(A))).text).toBe('done')
+    })
+  }
+
+  test('[Fail] When: the ignored subagents cannot be read as the session is cleared ; Should: log it and end the session', async ($, on) => {
+    on('state.get', (_, e, next) => (e.key === 'ignored' ? { deny: 'disk busy' } : next(e)))
+    const { logs } = await harness($, on)
+
+    expect(await endAs($, 'clear')).toEqual({ sessionId: 'sess-1' })
+    expect(logs.filter(text => text.includes('disk busy'))).toEqual(['know-your-limits: the old subagents could not be kept: HooksError: know-your-limits: $.state.get: disk busy'])
+  })
+})
+
+describe('a prompt sent while the session is still ending', () => {
+  const rows: { name: string; reason: 'clear' | 'resume' }[] = [
+    { name: '[Success] When: the clear has yet to settle ; Should: say nothing about the old context, then or later', reason: 'clear' },
+    { name: '[Success] When: the resume has yet to settle ; Should: say nothing about the old context, then or later', reason: 'resume' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const end = heldEnd()
+      const { say, clock } = await talk($, on, end.over)
+
+      await say({ do: 'prompt', at: 50 })
+      end.hold.isOn = true
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      const during = await say({ do: 'send', at: 50 })
+      end.release()
+      await ended
+
+      expect([during, await say({ do: 'prompt', at: 10 })]).toEqual([undefined, undefined])
+    })
+  }
+})
+
+test('[Success] When: the session is cleared while it is busy ; Should: keep the busy state', async ($, on) => {
+  await harness($, on)
+  await $.session.measure({ context: { window: 1_000_000, percent: 80 }, rateLimits: [], promptCache: warmFor(3.5 * MIN), changed: ['context', 'promptCache'] })
+  await $.session.state({ status: 'busy' })
+  await endAs($, 'clear')
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+  expect((await pane.find({ type: 'Text', text: /^cache / }))?.text).toMatch(/^cache +active *$/)
+  await pane.unmount()
+})
+
+describe('a subagent the old conversation left running', () => {
+  const C = 'agentccc3333'
+  const rows: { name: string; ends: { reason: 'clear' | 'resume'; listed: string[] }[] }[] = [
+    { name: '[Success] When: it edits after the clear ; Should: record only the subagent of the new conversation', ends: [{ reason: 'clear', listed: [A] }] },
+    { name: '[Success] When: it edits after the resume ; Should: record only the subagent of the new conversation', ends: [{ reason: 'resume', listed: [A] }] },
+    { name: '[Success] When: it edits after a second clear that no longer lists it ; Should: record only the subagent of the new conversation', ends: [{ reason: 'clear', listed: [A] }, { reason: 'clear', listed: [] }] },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const live = { listed: [] as string[] }
+      await harness($, on, { 'agent.list': () => ({ value: live.listed.map(id => agent(id, `impl-${id.slice(5, 6)}`)) }) })
+      const edit = (agentId: string) => $.tool.call({ tool: 'Edit', file_path: '/a.ts', old_string: 'a', new_string: 'b', tool_use_id: 'edit', agentId })
+
+      for (const end of row.ends) {
+        live.listed = end.listed
+        await endAs($, end.reason)
+      }
+
+      live.listed = [A, C]
+      await edit(A)
+
+      expect((await $.agent.report(toMain(A))).text).toBe('done')
+
+      await edit(C)
+      const { text } = await $.agent.report(toMain(C))
+
+      expect(text).toContain('resume impl-c')
+      expect(text).not.toContain('impl-a')
+    })
+  }
+
+  test('[Fail] When: the subagents cannot be listed as the session is cleared ; Should: log it, clear the rest and end the session', async ($, on) => {
+    const written: string[] = []
+    on('state.set', (_, e, next) => {
+      written.push(e.key)
+
+      return next(e)
+    })
+    const { logs } = await harness($, on, { 'agent.list': () => ({ deny: 'list down' }) })
+
+    expect(await endAs($, 'clear')).toEqual({ sessionId: 'sess-1' })
+    expect(about(logs, ['know-your-limits: the '])).toEqual(['know-your-limits: the subagents left behind could not be forgotten: HooksError: know-your-limits: $.agent.list: list down'])
+    expect(written).toContain('implementers')
+  })
+})
+
+describe('the shared file and a reading of a conversation that is gone', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; by: 'measure' | 'state' | 'beat' | 'across' }[] = [
+    { name: '[Success] When: a measure starts before the clear settles ; Should: write no entry until the new conversation is read', reason: 'clear', by: 'measure' },
+    { name: '[Success] When: a measure starts before the resume settles ; Should: write no entry until the new conversation is read', reason: 'resume', by: 'measure' },
+    { name: '[Success] When: the state changes before the clear settles ; Should: write no entry until the new conversation is read', reason: 'clear', by: 'state' },
+    { name: '[Success] When: the state changes before the resume settles ; Should: write no entry until the new conversation is read', reason: 'resume', by: 'state' },
+    { name: '[Success] When: the heartbeat fires before the clear settles ; Should: write no entry until the new conversation is read', reason: 'clear', by: 'beat' },
+    { name: '[Success] When: the heartbeat fires before the resume settles ; Should: write no entry until the new conversation is read', reason: 'resume', by: 'beat' },
+    { name: '[Success] When: the first reading ends after the clear ; Should: write no entry until the new conversation is read', reason: 'clear', by: 'across' },
+    { name: '[Success] When: the first reading ends after the resume ; Should: write no entry until the new conversation is read', reason: 'resume', by: 'across' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const files: Files = {}
+      const { hold, release } = heldWrite(on)
+      const end = heldEnd()
+      const { measure, clock, who } = await sharing($, on, files, { over: end.over })
+      const percents = () => Object.entries(stored(files)?.sessions ?? {}).map(([id, one]) => [id, one.context.percent])
+
+      if (row.by !== 'across') {
+        await measure(80)
+
+        expect(percents()).toEqual([['sess-1', 80]])
+      }
+
+      hold.key = row.by === 'across' ? 'samples' : ''
+      end.hold.isOn = row.by !== 'across'
+      const across = row.by === 'across' ? measure(80) : undefined
+      await clock.advance(1)
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+
+      if (row.by === 'measure') {
+        await measure(81)
+      }
+
+      if (row.by === 'state') {
+        await $.session.state({ status: 'busy' })
+      }
+
+      await clock.advance(row.by === 'beat' ? MINUTE : 1)
+      end.release()
+      await ended
+      who.id = 'sess-2'
+      release()
+      await across
+
+      expect(percents()).toEqual([])
+
+      await measure(40)
+
+      expect(percents()).toEqual([['sess-2', 40]])
+    })
+  }
+})
+
+describe('a reset report the timer builds while the session changes', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: 'armedFor' | 'usage' | 'trail' }[] = [
+    { name: '[Success] When: the session is cleared as the timer fires ; Should: send no report', reason: 'clear', heldAt: 'armedFor' },
+    { name: '[Success] When: another session is resumed as the timer fires ; Should: send no report', reason: 'resume', heldAt: 'armedFor' },
+    { name: '[Success] When: the session is cleared while the report reads the usage ; Should: send no report', reason: 'clear', heldAt: 'usage' },
+    { name: '[Success] When: another session is resumed while the report reads the usage ; Should: send no report', reason: 'resume', heldAt: 'usage' },
+    { name: '[Success] When: the session is cleared while the report reads the rest ; Should: send no report', reason: 'clear', heldAt: 'trail' },
+    { name: '[Success] When: another session is resumed while the report reads the rest ; Should: send no report', reason: 'resume', heldAt: 'trail' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, { options: { wake_at: 75 } }, async ($, on) => {
+      const door = deferred()
+      const hold = { at: '' }
+      const wait = async (at: string) => {
+        if (hold.at === at) {
+          hold.at = ''
+          await door.promise
+        }
+      }
+      on('state.set', async (_, e, next) => {
+        await wait(e.key === 'armedFor' ? 'armedFor' : '-')
+
+        return next(e)
+      })
+      on('state.get', async (_, e, next) => {
+        await wait(e.key === 'trail' ? 'trail' : '-')
+
+        return next(e)
+      })
+      const { say, clock, prompted, logs } = await talk($, on, {
+        'process.hookEnv': () => ({ value: {} }),
+        'session.usage': async () => {
+          await wait('usage')
+
+          return { value: { startedAt: NOW, context: { window: 1_000_000, percent: 50 }, rateLimits: [] } }
+        },
+      })
+
+      await say({ do: 'measure', at: 50, limits: five(90, HOUR) })
+      hold.at = row.heldAt
+      await clock.advance(HOUR + 60_000)
+
+      expect(hold.at).toBe('')
+
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      door.resolve('read')
+      await ended
+      await clock.advance(1)
+
+      expect(prompted).toEqual([])
+      expect(about(logs, ['know-your-limits: wake'])).toEqual(['know-your-limits: wake dropped: the conversation it reported on is gone'])
+    })
+  }
+
+  test('[Success] When: another session is resumed while the report is being sent ; Should: say nothing about the return to ok', { options: { wake_at: 75 } }, async ($, on) => {
+    const { say, clock, door, prompted } = await talk($, on)
+
+    await say({ do: 'prompt', at: 50, limits: five(90, HOUR) })
+    door.answer = 'hold'
+    await clock.advance(HOUR + 60_000)
+
+    expect(prompted).toHaveLength(2)
+
+    await endAs($, 'resume')
+    door.answer = 'enter'
+    door.held[0]?.('enter')
+    await clock.advance(1)
+
+    expect(await say({ do: 'prompt', at: 10 })).toBeUndefined()
+  })
+})
+
+describe('the level the old conversation held and a mod loaded again', () => {
+  const warm = { ladder: 'context', level: { name: 'warm', at: 35, action: 'alert' }, value: 57 }
+  const SHORT = 'know-your-limits: now context 57% (warm, hot at 65%)'
+
+  test('[Success] When: the mod is loaded again before the first reading ; Should: repeat no level line', async ($, on) => {
+    let isWritten = false
+    on('state.set', (_, e, next) => {
+      isWritten = isWritten || e.key === 'dropped'
+
+      return next(e)
+    })
+    on('state.get', (_, e, next) => (e.key === 'dropped' && !isWritten ? { value: { value: { shape: 'dropped-1', value: warm }, version: 0 } } : next(e)))
+    const { say } = await talk($, on)
+
+    expect(await say({ do: 'prompt', at: 57 })).toBe(SHORT)
+  })
+
+  const rows: { name: string; reason: 'clear' | 'resume'; heldAt: string }[] = [
+    { name: '[Success] When: the session is cleared ; Should: store the level in the new conversation until its first reading', reason: 'clear', heldAt: '' },
+    { name: '[Success] When: another session is resumed ; Should: store the level in the new conversation until its first reading', reason: 'resume', heldAt: '' },
+    { name: '[Success] When: an old reading brings the level as the session is cleared ; Should: store it in the new conversation until its first reading', reason: 'clear', heldAt: 'samples' },
+    { name: '[Success] When: an old reading brings the level as another session is resumed ; Should: store it in the new conversation until its first reading', reason: 'resume', heldAt: 'samples' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const kept: Record<string, unknown> = {}
+      const door = deferred()
+      let heldAt = ''
+      on('state.set', async (_, e, next) => {
+        if (e.key === heldAt) {
+          heldAt = ''
+          await door.promise
+        }
+
+        kept[e.key] = e.value
+
+        return next(e)
+      })
+      const { say, clock } = await talk($, on, {
+        'session.load': () => {
+          delete kept.dropped
+
+          return { skip: SWAPPED }
+        },
+      })
+
+      await say({ do: 'prompt', at: 57 })
+
+      expect(kept.dropped).toEqual({ shape: 'dropped-1', value: null })
+
+      heldAt = row.heldAt
+      const stale = row.heldAt === '' ? undefined : say({ do: 'measure', at: 57 })
+      await clock.advance(1)
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      door.resolve('written')
+      await stale
+      await ended
+      await $.session.load({})
+
+      expect(kept.dropped).toEqual({ shape: 'dropped-1', value: warm })
+      expect(await say({ do: 'prompt', at: 57 })).toBe(SHORT)
+      expect(kept.dropped).toEqual({ shape: 'dropped-1', value: null })
+    })
+  }
+})
+
+test('[Success] When: the conversation is swapped before the levels are loaded ; Should: hand up the answer and write nothing', async ($, on) => {
+  const written: string[] = []
+  on('state.set', (_, e, next) => {
+    written.push(e.key)
+
+    return next(e)
+  })
+  const { logs } = await harness($, on)
+
+  expect(await $.session.load({})).toEqual({ skip: SWAPPED })
+  expect(['levels', 'dropped', 'grant', 'answered'].filter(key => written.includes(key))).toEqual([])
+  expect(about(logs, ['know-your-limits: the '])).toEqual([])
+})
+
+describe('the answer the old conversation left and a mod loaded again', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; options: PluginOptions; answer: string; grant: string }[] = [
+    { name: '[Success] When: the session is cleared after a Block with a pace level that asks ; Should: store the Block in the new conversation', reason: 'clear', options: {}, answer: 'Block', grant: 'blocked' },
+    { name: '[Success] When: another session is resumed after a Block with a pace level that asks ; Should: store the Block in the new conversation', reason: 'resume', options: {}, answer: 'Block', grant: 'blocked' },
+    { name: '[Success] When: the session is cleared after a Continue ; Should: store the level with no grant in the new conversation', reason: 'clear', options: {}, answer: 'Continue', grant: 'pending' },
+    { name: '[Success] When: another session is resumed after a Block with a pace level that only alerts ; Should: store no Block in the new conversation', reason: 'resume', options: { pace_hot_action: 'alert' }, answer: 'Block', grant: 'pending' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, { options: row.options }, async ($, on) => {
+      const kept: Record<string, unknown> = {}
+      on('state.set', (_, e, next) => {
+        kept[e.key] = e.value
+
+        return next(e)
+      })
+      const { measure, call } = await gate($, on, [row.answer], ['terminal'], {
+        'session.load': () => {
+          delete kept.levels
+          delete kept.grant
+          delete kept.answered
+
+          return { skip: SWAPPED }
+        },
+      })
+
+      await measure(10, HOT_PACE)
+      await call('a')
+      await endAs($, row.reason)
+
+      expect(await $.session.load({})).toEqual({ skip: SWAPPED })
+      expect(kept.levels).toMatchObject({ value: { context: null, pace: { level: { name: 'hot' } } } })
+      expect([kept.grant, kept.answered]).toEqual([
+        { shape: 'grant-2', value: row.grant },
+        { shape: 'answered-1', value: { context: null, pace: {} } },
+      ])
+    })
+  }
+})
+
+describe('a new conversation that cannot keep what it is handed', () => {
+  const rows: { name: string; key: string; what: string }[] = [
+    { name: '[Fail] When: the level Claude heard is refused ; Should: log it, keep the rest and finish the swap', key: 'dropped', what: 'level Claude last heard' },
+    { name: '[Fail] When: the active level is refused ; Should: log it, keep the rest and finish the swap', key: 'levels', what: 'active level' },
+    { name: '[Fail] When: the grant is refused ; Should: log it, keep the rest and finish the swap', key: 'grant', what: 'grant' },
+    { name: '[Fail] When: the answer is refused ; Should: log it, keep the rest and finish the swap', key: 'answered', what: 'pace answer' },
+    { name: '[Fail] When: the ignored subagents are refused ; Should: log it, keep the rest and finish the swap', key: 'ignored', what: 'old subagents' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      let isDown = false
+      const written: string[] = []
+      on('state.set', (_, e, next) => {
+        if (isDown && e.key === row.key) {
+          return { deny: 'disk busy' }
+        }
+
+        written.push(e.key)
+
+        return next(e)
+      })
+      const { logs, measure } = await harness($, on)
+
+      await measure(57)
+      await endAs($, 'clear')
+      written.length = 0
+      isDown = true
+
+      expect(await $.session.load({})).toEqual({ skip: SWAPPED })
+      expect(logs.filter(text => text.includes('disk busy'))).toEqual([`know-your-limits: the ${row.what} could not be kept: HooksError: know-your-limits: $.state.set: disk busy`])
+      expect(['dropped', 'levels', 'grant', 'answered', 'ignored'].filter(key => !written.includes(key))).toEqual([row.key])
+    })
+  }
+})
+
+describe('a refused read of the stored levels as the session changes', () => {
+  const full = { ladder: 'context', level: { name: 'full', at: 75, action: 'ask' }, value: 80 }
+  const OLD: Record<string, unknown> = {
+    levels: { shape: 'levels-2', value: { context: full, pace: null } },
+    grant: { shape: 'grant-2', value: 'blocked' },
+    answered: { shape: 'answered-1', value: { context: 'full', pace: { '5h': { level: 'over', resetAt: NOW } } } },
+  }
+  const rows: { name: string; reason: 'clear' | 'resume'; refused: string; heldAt: string }[] = [
+    { name: '[Fail] When: the levels cannot be read at the clear ; Should: still forget what is stored', reason: 'clear', refused: 'levels', heldAt: '' },
+    { name: '[Fail] When: the levels cannot be read at the resume ; Should: still forget what is stored', reason: 'resume', refused: 'levels', heldAt: '' },
+    { name: '[Fail] When: the last reading cannot be read at the clear ; Should: still forget what is stored', reason: 'clear', refused: 'reading', heldAt: '' },
+    { name: '[Fail] When: the answer cannot be read at the clear ; Should: still forget what is stored', reason: 'clear', refused: 'answered', heldAt: '' },
+    { name: '[Fail] When: a call comes before the stored levels are forgotten ; Should: not bring them back', reason: 'clear', refused: 'reading', heldAt: 'answered' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const door = deferred()
+      const written: Record<string, unknown> = {}
+      let isDown = true
+      let isHeld = row.heldAt !== ''
+      on('state.get', (_, e, next) => {
+        if (isDown && e.key === row.refused) {
+          return { deny: 'disk busy' }
+        }
+
+        return OLD[e.key] !== undefined && written[e.key] === undefined ? { value: { value: OLD[e.key], version: 0 } } : next(e)
+      })
+      on('state.set', async (_, e, next) => {
+        if (isHeld && e.key === row.heldAt) {
+          isHeld = false
+          await door.promise
+        }
+
+        written[e.key] = e.value
+
+        return next(e)
+      })
+      const { asked, ran, call, clock } = await gate($, on)
+
+      const ended = endAs($, row.reason)
+      await clock.advance(1)
+      isDown = false
+      await call('a')
+      door.resolve('written')
+
+      expect(await ended).toEqual({ sessionId: 'sess-1' })
+      expect([written.levels, written.grant, written.answered]).toEqual([
+        { shape: 'levels-2', value: { context: null, pace: null } },
+        { shape: 'grant-2', value: 'pending' },
+        { shape: 'answered-1', value: { context: null, pace: {} } },
+      ])
+      expect(asked).toEqual([])
+      expect(ran).toEqual(['a'])
+    })
+  }
+})
+
+describe('a clear that can neither read the stored levels nor write one of them', () => {
+  const rows: { name: string; key: string; what: string }[] = [
+    { name: '[Fail] When: the answer is refused after the clear could not read ; Should: log it and forget the rest', key: 'answered', what: 'answer' },
+    { name: '[Fail] When: the levels are refused after the clear could not read ; Should: log it and forget the rest', key: 'levels', what: 'active context level' },
+    { name: '[Fail] When: the grant is refused after the clear could not read ; Should: log it and forget the rest', key: 'grant', what: 'grant' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const written: string[] = []
+      on('state.get', (_, e, next) => (e.key === 'levels' ? { deny: 'disk busy' } : next(e)))
+      on('state.set', (_, e, next) => {
+        if (e.key === row.key) {
+          return { deny: 'disk full' }
+        }
+
+        written.push(e.key)
+
+        return next(e)
+      })
+      const { logs } = await gate($, on)
+
+      expect(await endAs($, 'clear')).toEqual({ sessionId: 'sess-1' })
+      expect(logs.filter(text => text.includes('disk full'))).toEqual([`know-your-limits: the ${row.what} could not be forgotten: HooksError: know-your-limits: $.state.set: disk full`])
+      expect(['answered', 'levels', 'grant', 'told'].filter(key => !written.includes(key))).toEqual([row.key])
+    })
+  }
+})
+
+test('[Fail] When: the history cannot be read as the session is cleared ; Should: log it and end the session', async ($, on) => {
+  let isDown = false
+  let ends = 0
+  on('state.get', (_, e, next) => (isDown && e.key === 'history' ? { deny: 'disk busy' } : next(e)))
+  const { logs, measure } = await gate($, on, [], ['terminal'], {
+    'session.end': (_, e) => {
+      ends += 1
+
+      return { sessionId: e.sessionId }
+    },
+  })
+
+  await measure(80)
+  isDown = true
+
+  expect(await endAs($, 'clear')).toEqual({ sessionId: 'sess-1' })
+  expect(ends).toBe(1)
+  expect(about(logs, ['know-your-limits: the shared file'])).toEqual(['know-your-limits: the shared file could not be updated: HooksError: know-your-limits: $.state.get: disk busy'])
+})
+
+test('[Success] When: a measure starts while the session ends for another reason ; Should: still count its context', async ($, on) => {
+  const end = heldEnd()
+  const { asked, measure, call, clock } = await gate($, on, [], ['terminal'], end.over)
+
+  end.hold.isOn = true
+  const ended = $.session.end({ reason: 'other', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+  await clock.advance(1)
+  await measure(80)
+  await call('a')
+  end.release()
+  await ended
+
+  expect(asked).toHaveLength(1)
+  expect(asked[0]).toContain('context full 80%')
+})
+
+test('[Fail] When: the guard fails under a block level after a clear that could not read the levels ; Should: keep the tools blocked', { options: { pace_over_action: 'block' } }, async ($, on) => {
+  let refused = 'levels'
+  on('state.get', (_, e, next) => (e.key === refused ? { deny: 'disk busy' } : next(e)))
+  const { ran, measure, call } = await gate($, on)
+
+  await endAs($, 'clear')
+  refused = ''
+  await measure(10, five(81))
+  refused = 'reading'
+  const got = await call('a')
+
+  expect(got.deny).toContain('its guard failed while block was on')
+  expect(ran).toEqual([])
+})
+
+const swapping = ($: Engine, on: On) => {
+  const bank = new Map<string, { value: unknown; version: number }>()
+  const refuse = { get: '', set: '' }
+  const swap = { reason: 'clear' as 'clear' | 'resume', isEnding: true, isEmptied: true, onEnd: async () => {}, onEmpty: async () => {} }
+  const versionOf = (key: string) => bank.get(key)?.version ?? 0
+
+  on('state.get', (_, e) => (refuse.get === e.key || refuse.get === '*' ? { deny: 'disk busy' } : { value: bank.get(e.key) ?? { value: undefined, version: 0 } }))
+  on('state.set', (_, e) => {
+    if (refuse.set === e.key) {
+      return { deny: 'disk busy' }
+    }
+
+    const isSet = e.ifVersion === undefined || e.ifVersion === versionOf(e.key)
+
+    if (isSet) {
+      bank.set(e.key, { value: e.value, version: versionOf(e.key) + 1 })
+    }
+
+    return { value: { isSet, version: versionOf(e.key) } }
+  })
+  const over: Overrides = {
+    'session.end': async (_, e) => {
+      await swap.onEnd()
+
+      return { sessionId: e.sessionId }
+    },
+    'session.load': async () => {
+      if (swap.isEnding) {
+        await endAs($, swap.reason)
+        refuse.get = ''
+
+        if (swap.isEmptied) {
+          bank.clear()
+        }
+
+        await swap.onEmpty()
+      }
+
+      return { skip: SWAPPED }
+    },
+  }
+  const to = (reason: 'clear' | 'resume') => {
+    swap.reason = reason
+
+    return $.session.load({})
+  }
+
+  return { bank, refuse, swap, over, to, at: (key: string) => bank.get(key)?.value }
+}
+
+const LISTED: Hook<'ui.panes'> = () => ({ value: [{ id: 'know-your-limits', title: 'know-your-limits', isShown: true, isFocused: true, isPlaced: true }] })
+
+const EIGHTY = five(80)
+const EIGHTY_AT = resetIn(2.5 * HOUR)
+const PACE_LINE = 'know-your-limits: 5h pace over +463%, out in 26m: start nothing new, finish the current step, then pause'
+const LIT_LINE = 'know-your-limits: 5h burst, 45% per hour over the last 20 minutes'
+const LIT_NOW = { isOn: true, belowSince: null, litAt: NOW, told: { at: NOW, value: 45 / HOUR } }
+
+const swapWorld = async ($: Engine, on: On, over: Overrides = {}) => {
+  const swapped = swapping($, on)
+  const files: Files = {}
+
+  seedHistory(files)
+  const rest = await harness(
+    $,
+    on,
+    { 'ui.panes': LISTED, ...swapped.over, ...over },
+    { files, env: { CLAUDE_CONFIG_DIR: CFG }, stored: { help: true, samples: { five_hour: { resetsAt: EIGHTY_AT, samples: [{ at: NOW - 20 * MINUTE, used: 65 }] } } } },
+  )
+
+  await rest.measure(57, EIGHTY)
+
+  return { ...swapped, ...rest }
+}
+
+describe('what a new conversation finds of the old one', () => {
+  const rows: { name: string; reason: 'clear' | 'resume'; key: string; left: unknown }[] = [
+    { name: '[Success] When: the session is cleared ; Should: keep the usage samples', reason: 'clear', key: 'samples', left: { five_hour: { resetsAt: EIGHTY_AT, samples: [{ at: NOW - 20 * MINUTE, used: 65 }, { at: NOW, used: 80 }] } } },
+    { name: '[Success] When: another session is resumed ; Should: keep the usage samples', reason: 'resume', key: 'samples', left: { five_hour: { resetsAt: EIGHTY_AT, samples: [{ at: NOW - 20 * MINUTE, used: 65 }, { at: NOW, used: 80 }] } } },
+    { name: '[Success] When: the session is cleared ; Should: keep the 5h burst and no context burst', reason: 'clear', key: 'latches', left: { five_hour: LIT_NOW } },
+    { name: '[Success] When: another session is resumed ; Should: keep the 5h burst and no context burst', reason: 'resume', key: 'latches', left: { five_hour: LIT_NOW } },
+    { name: '[Success] When: the session is cleared ; Should: keep the 5h margin and no context margin', reason: 'clear', key: 'held', left: { five_hour: 'over' } },
+    { name: '[Success] When: another session is resumed ; Should: keep the 5h margin and no context margin', reason: 'resume', key: 'held', left: { five_hour: 'over' } },
+    { name: '[Success] When: the session is cleared ; Should: keep the 5h figure and no context figure', reason: 'clear', key: 'reading', left: { rateLimits: EIGHTY } },
+    { name: '[Success] When: another session is resumed ; Should: keep the 5h figure and no context figure', reason: 'resume', key: 'reading', left: { rateLimits: EIGHTY } },
+    { name: '[Success] When: the session is cleared ; Should: keep the open sections', reason: 'clear', key: 'sections', left: { summary: false, help: true } },
+    { name: '[Success] When: another session is resumed ; Should: keep the open sections', reason: 'resume', key: 'sections', left: { summary: false, help: true } },
+    { name: '[Success] When: the session is cleared ; Should: keep the panel open', reason: 'clear', key: 'pane', left: true },
+    { name: '[Success] When: another session is resumed ; Should: keep the panel open', reason: 'resume', key: 'pane', left: true },
+    { name: '[Success] When: the session is cleared ; Should: keep no armed reset', reason: 'clear', key: 'armedFor', left: { shape: 'armed-2', value: null } },
+    { name: '[Success] When: another session is resumed ; Should: keep the armed reset', reason: 'resume', key: 'armedFor', left: { shape: 'armed-2', value: { resetsAt: EIGHTY_AT, used: 80 } } },
+    { name: '[Success] When: the session is cleared ; Should: keep the history of the windows', reason: 'clear', key: 'history', left: { shape: 'history-1', value: SEVENTEEN } },
+    { name: '[Success] When: another session is resumed ; Should: keep the history of the windows', reason: 'resume', key: 'history', left: { shape: 'history-1', value: SEVENTEEN } },
+    { name: '[Success] When: the session is cleared ; Should: leave what Claude was told', reason: 'clear', key: 'told', left: undefined },
+    { name: '[Success] When: the session is cleared ; Should: leave the context trail', reason: 'clear', key: 'trail', left: undefined },
+    { name: '[Success] When: the session is cleared ; Should: leave the count of tool calls', reason: 'clear', key: 'calls', left: undefined },
+    { name: '[Success] When: the session is cleared ; Should: leave the prompt cache', reason: 'clear', key: 'main', left: undefined },
+    { name: '[Success] When: the session is cleared ; Should: leave the idle subagents', reason: 'clear', key: 'implementers', left: undefined },
+  ]
+
+  for (const row of rows) {
+    test(row.name, { options: { wake_at: 75 } }, async ($, on) => {
+      const { to, at, bank } = await swapWorld($, on)
+
+      await toolResult($, 't1')
+      await submit($, 'hi')
+      expect(bank.has('told')).toBe(true)
+      expect(bank.has('trail')).toBe(true)
+
+      expect(await to(row.reason)).toEqual({ skip: SWAPPED })
+      expect(at(row.key)).toEqual(row.left)
+    })
+  }
+})
+
+describe('what a person and Claude see of the old conversation in the new one', () => {
+  const rows: { name: string; reason: 'clear' | 'resume' }[] = [
+    { name: '[Success] When: the session is cleared ; Should: show the 5h window, its burst and the open panel, and give the waiting usage lines', reason: 'clear' },
+    { name: '[Success] When: another session is resumed ; Should: show the 5h window, its burst and the open panel, and give the waiting usage lines', reason: 'resume' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { to, contexts, measure, logs } = await swapWorld($, on)
+
+      await to(row.reason)
+      const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+      const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+      expect(await textOfBand(band)).toMatch(/^○○○○ .*5h ▲463%!!! ⧗ 26m +󰈸/)
+      expect([await labelOf(band, 'panel'), await labelOf(pane, 'help')]).toEqual(['[close]', '▾ help'])
+
+      await measure(10, EIGHTY)
+      await submit($, 'hi')
+      await submit($, 'again')
+
+      expect(contexts).toEqual([[`${PACE_LINE}\n${LIT_LINE}`], ['know-your-limits: now 5h pace +463% (over), out in 26m']])
+      expect(logs.filter(text => text.includes('could not'))).toEqual([])
+      await band.unmount()
+      await pane.unmount()
+    })
+  }
+})
+
+test('[Success] When: the panel closes as the session is cleared ; Should: draw [details] in the new conversation', async ($, on) => {
+  let isOpen = true
+  const { to, swap } = await swapWorld($, on, { 'ui.panes': (_, e) => (isOpen ? LISTED(_, e, _ as never) : { value: [] }) })
+
+  swap.onEmpty = async () => {
+    isOpen = false
+  }
+  await to('clear')
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+  expect(await labelOf(band, 'panel')).toBe('[details]')
+  await band.unmount()
+})
+
+test('[Fail] When: the open panes cannot be read as the session is cleared ; Should: keep the panel as it was', async ($, on) => {
+  let isDown = false
+  const { to, at, swap } = await swapWorld($, on, { 'ui.panes': ($, e, next) => (isDown ? { deny: 'no surface' } : LISTED($, e, next)) })
+
+  swap.onEmpty = async () => {
+    isDown = true
+  }
+  await to('clear')
+
+  expect(at('pane')).toBe(true)
+})
+
+test('[Success] When: a reading lands before the old values reach the new conversation ; Should: keep what it wrote', { options: { wake_at: 75 } }, async ($, on) => {
+  const both = [...five(10), ...seven(61)]
+  const { to, at, swap, contexts, measure } = await swapWorld($, on)
+
+  swap.onEmpty = () => measure(40, both).then(() => {})
+  await to('resume')
+
+  expect(at('reading')).toEqual({ context: 40, rateLimits: both })
+
+  await submit($, 'hi')
+
+  expect(contexts).toEqual([
+    [`know-your-limits: context warm 40%: consider a fresh session at the next natural stop point\nknow-your-limits: 7d pace hot +56%, out in 2d 5h: show the pace and ask before starting long work\n${LIT_LINE}`],
+  ])
+})
+
+test('[Success] When: the reset moves after another session is resumed ; Should: wait for the new reset', { options: { wake_at: 75 } }, async ($, on) => {
+  const moved: SessionRateLimit[] = [{ kind: 'five_hour', percentUsed: 80, resetsAt: resetIn(2.5 * HOUR + 3 * MINUTE) }]
+  const { to, contexts, clock } = await swapWorld($, on, { 'session.usage': usage(10, moved) })
+
+  await to('resume')
+  await clock.advance(2.5 * HOUR + MINUTE)
+  const early = contexts.length
+  await clock.advance(3 * MINUTE)
+
+  expect([early, contexts.length]).toEqual([0, 1])
+})
+
+describe('a swap that loses a read or a write', () => {
+  const kept = ['samples', 'latches', 'held', 'reading', 'history', 'sections', 'pane', 'armedFor', 'pending', 'levels', 'dropped', 'grant', 'answered']
+
+  test('[Fail] When: the time to end runs out before the last look ; Should: carry the first look', async ($, on) => {
+    const { to, bank, refuse, swap } = await swapWorld($, on)
+
+    swap.onEnd = async () => {
+      refuse.get = '*'
+    }
+    await to('resume')
+
+    expect(kept.filter(key => !bank.has(key))).toEqual([])
+  })
+
+  test('[Fail] When: the old margin and burst cannot be forgotten ; Should: carry no context part', async ($, on) => {
+    const { to, at, refuse, swap } = await swapWorld($, on)
+
+    await toolResult($, 't1')
+    for (const key of ['held', 'latches', 'reading']) {
+      refuse.set = key
+      swap.onEmpty = async () => {
+        refuse.set = ''
+      }
+      await to('clear')
+
+      expect(JSON.stringify(at(key)), key).not.toContain('context')
+      await toolResult($, `t-${key}`)
+    }
+  })
+
+  test('[Fail] When: the armed reset cannot be forgotten at the clear ; Should: carry none', { options: { wake_at: 75 } }, async ($, on) => {
+    const { to, at, refuse, swap } = await swapWorld($, on)
+
+    refuse.set = 'armedFor'
+    swap.onEmpty = async () => {
+      refuse.set = ''
+    }
+    await to('clear')
+
+    expect(at('armedFor')).toEqual({ shape: 'armed-2', value: null })
+  })
+
+  const rows: { name: string; key: string; what: string }[] = [
+    { name: '[Fail] When: the samples are refused ; Should: log it and carry the rest', key: 'samples', what: 'burst samples' },
+    { name: '[Fail] When: the bursts are refused ; Should: log it and carry the rest', key: 'latches', what: 'usage bursts' },
+    { name: '[Fail] When: the margin is refused ; Should: log it and carry the rest', key: 'held', what: 'pace margin' },
+    { name: '[Fail] When: the reading is refused ; Should: log it and carry the rest', key: 'reading', what: 'usage figures' },
+    { name: '[Fail] When: the history is refused ; Should: log it and carry the rest', key: 'history', what: 'window history' },
+    { name: '[Fail] When: the sections are refused ; Should: log it and carry the rest', key: 'sections', what: 'panel sections' },
+    { name: '[Fail] When: the panel is refused ; Should: log it and carry the rest', key: 'pane', what: 'open panel' },
+    { name: '[Fail] When: the armed reset is refused ; Should: log it and carry the rest', key: 'armedFor', what: 'reset timer' },
+  ]
+
+  for (const row of rows) {
+    test(row.name, async ($, on) => {
+      const { to, bank, refuse, swap, logs } = await swapWorld($, on)
+
+      swap.onEmpty = async () => {
+        refuse.set = row.key
+      }
+
+      expect(await to('resume')).toEqual({ skip: SWAPPED })
+      expect(kept.filter(key => !bank.has(key))).toEqual([row.key])
+      expect(logs.filter(text => text.includes('could not be kept'))).toEqual([`know-your-limits: the ${row.what} could not be kept: HooksError: know-your-limits: $.state.set: disk busy`])
+    })
+  }
+})
+
+test('[Success] When: a rewind loads the conversation with no end ; Should: write nothing', async ($, on) => {
+  const { to, bank, swap } = await swapWorld($, on)
+
+  await to('resume')
+  const versions = () => [...bank].map(([key, held]) => [key, held.version])
+  const before = versions()
+
+  swap.isEnding = false
+  await to('resume')
+
+  expect(versions()).toEqual(before)
+})
+
+test('[Success] When: the lines still wait after the swap ; Should: give each once', async ($, on) => {
+  const { to, swap, contexts, measure } = await swapWorld($, on)
+
+  swap.isEmptied = false
+  await to('clear')
+  await measure(10, EIGHTY)
+  await submit($, 'hi')
+
+  expect(contexts).toEqual([[`${PACE_LINE}\n${LIT_LINE}`]])
+})
+
+test('[Success] When: a reading arms a later reset before the old one reaches the new conversation ; Should: keep the later one', { options: { wake_at: 75 } }, async ($, on) => {
+  const { to, at, swap, measure } = await swapWorld($, on)
+
+  swap.onEmpty = () => measure(40, five(90, 4 * HOUR)).then(() => {})
+  await to('resume')
+
+  expect(at('armedFor')).toEqual({ shape: 'armed-2', value: { resetsAt: resetIn(4 * HOUR), used: 90 } })
+})
+
+describe('the lines that wait for Claude across a swap', () => {
+  const GIVEN = `${PACE_LINE}\nknow-your-limits: now context 57% (warm, hot at 65%)\n${LIT_LINE}`
+
+  test('[Success] When: the new conversation reads the same levels ; Should: give the waiting usage lines', async ($, on) => {
+    const { to, contexts, measure } = await swapWorld($, on)
+
+    await to('clear')
+    await measure(57, EIGHTY)
+    await submit($, 'hi')
+
+    expect(contexts).toEqual([[GIVEN]])
+  })
+
+  test('[Fail] When: the time to end runs out before the last look ; Should: give no context line', async ($, on) => {
+    const { to, contexts, measure, refuse, swap } = await swapWorld($, on)
+
+    swap.onEnd = async () => {
+      refuse.get = '*'
+    }
+    await to('clear')
+    await measure(57, EIGHTY)
+    await submit($, 'hi')
+
+    expect(contexts).toEqual([[GIVEN]])
+  })
+
+  test('[Success] When: a prompt has taken them as the session is cleared ; Should: give them to the next prompt', async ($, on) => {
+    const door = deferred()
+    const hold = { isOn: false }
+    const { to, contexts, measure, clock } = await swapWorld($, on, {
+      'process.hookEnv': () => ({ value: {} }),
+      'session.usage': async () => {
+        if (hold.isOn) {
+          hold.isOn = false
+          await door.promise
+        }
+
+        return { value: { startedAt: NOW, context: { window: 1_000_000, percent: 57 }, rateLimits: EIGHTY } }
+      },
+    })
+
+    hold.isOn = true
+    const first = submit($, 'hi')
+    await clock.advance(1)
+    await to('clear')
+    door.resolve('read')
+    await first
+    await measure(57, EIGHTY)
+    await submit($, 'again')
+
+    expect(contexts).toEqual([undefined, [GIVEN]])
+  })
+})
+
+test('[Success] When: a reading lands while the session is still ending ; Should: carry its 5h figure and no context figure', async ($, on) => {
+  const { to, at, swap, measure } = await swapWorld($, on)
+
+  swap.onEnd = () => measure(58, five(85)).then(() => {})
+  await to('clear')
+
+  expect(at('reading')).toEqual({ rateLimits: five(85) })
+})
+
+test('[Success] When: the session ends for another reason and a conversation loads ; Should: write nothing', async ($, on) => {
+  const { to, bank, swap } = await swapWorld($, on)
+
+  await $.session.end({ reason: 'other', sessionId: 'sess-1', resume: { id: 'sess-1' } })
+  const versions = () => [...bank].map(([key, held]) => [key, held.version])
+  const before = versions()
+
+  swap.isEnding = false
+  await to('resume')
+
+  expect(versions()).toEqual(before)
+})
+
+test('[Success] When: the session ends for a clear and no load has run ; Should: already store the old agents as ignored', async ($, on) => {
+  const stored: unknown[] = []
+
+  on('state.set', (_, e, next) => {
+    if (e.key === 'ignored') {
+      stored.push(e.value)
+    }
+
+    return next(e)
+  })
+  await simulate($, on, { 'agent.list': () => ({ value: [agent(A, 'impl-a')] }) })
+  await $.session.end({ reason: 'clear', sessionId: 's1', resume: { id: 's1' } })
+
+  expect(stored).toEqual([[A]])
 })

@@ -1,4 +1,4 @@
-/** What headroom does when a level is active, from least to most severe. */
+/** What know-your-limits does when a level is active, from least to most severe. */
 export type Action = 'none' | 'alert' | 'ask' | 'block'
 
 /** The name of a level on either ladder. */
@@ -55,7 +55,7 @@ export type Trail = { resetsAt: string; samples: Sample[] }
 /** The recent usage samples of each rate-limit window kind. */
 export type Samples = Partial<Record<string, Trail>>
 
-/** The last reading headroom measured: context fill and each window. */
+/** The last reading know-your-limits measured: context fill and each window. */
 export type Reading = {
   context: number | undefined
   rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[]
@@ -66,6 +66,9 @@ export type HistoryEntry = { resetsAt: string; final: number }
 
 /** Whether the person answered the current ask: not yet, continue, or block. */
 export type Grant = 'pending' | 'granted' | 'blocked'
+
+/** What the person let go on with: the context level while it lasts, and the highest pace level of each window until its reset, in milliseconds. */
+export type Answered = { context: LevelName | null; pace: Partial<Record<'5h' | '7d', { level: LevelName; resetAt: number }>> }
 
 /** A subagent that edited a file: its label, its context in tokens when it began editing and at its last report, its last request time and cache lifetime in milliseconds, when it last reported, and when it last called a tool (0 before any call is stamped). */
 export type Implementer = { id: string; label: string; began: number; context: number; lastAt: number | null; ttlMs: number; reportedAt: number; calledAt: number }
@@ -90,11 +93,13 @@ export type Sections = { summary: boolean; help: boolean }
 
 declare module 'claude-code' {
   interface PluginState {
-    headroom: {
+    'know-your-limits': {
       levels: Shaped<Active>
+      dropped: Shaped<Hit | null>
       pending: Shaped<Pending>
       told: Shaped<Told>
       grant: Shaped<Grant>
+      answered: Shaped<Answered>
       armedFor: Shaped<Armed | null>
       reading: Reading | null
       history: Shaped<Partial<Record<string, HistoryEntry[]>> | null>
@@ -106,6 +111,7 @@ declare module 'claude-code' {
       held: Held
       calls: number
       implementers: Implementers
+      ignored: string[]
       tick: number
       main: MainSession
     }

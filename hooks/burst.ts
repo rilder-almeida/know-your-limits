@@ -1,5 +1,4 @@
-import { isSameReset } from './forecast'
-import { isKind, windowOf } from './levels'
+import { isKind, isSameReset, windowOf } from './levels'
 import type { Limit } from './levels'
 import type { Held, Kept, Latch, Latches, Sample, Samples, Trail, Tuning } from '../types'
 
@@ -8,7 +7,7 @@ export type { Kept, Latch, Latches, Sample, Samples, Trail }
 const MIN = 60_000
 const HOUR = 60 * MIN
 
-/** How far back the burst of a window kind looks, or undefined for a kind headroom does not know. */
+/** How far back the burst of a window kind looks, or undefined for a kind know-your-limits does not know. */
 export const lookbackOf = (kind: string, tuning: Tuning): number | undefined => (isKind(kind) ? tuning.lookback[kind] : undefined)
 
 /** A lookback in words: `20 minutes`, `3 hours`, `1 hour`. */
@@ -91,7 +90,7 @@ export const DARK: Latch = { isOn: false, belowSince: null, litAt: null, told: n
 
 const WORSE = 1.5
 
-/** The rule of a window kind's usage burst, in percent per millisecond, or undefined for a kind headroom does not know. */
+/** The rule of a window kind's usage burst, in percent per millisecond, or undefined for a kind know-your-limits does not know. */
 export const usageRule = (kind: string, tuning: Tuning): Rule | undefined => {
   if (!isKind(kind)) {
     return undefined

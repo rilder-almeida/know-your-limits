@@ -1,11 +1,11 @@
 import type { Color } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { compact, fit, plain, readingsOf, report } from './band'
-import type { BandInput, Span } from './band'
+import { compact, fit, plain, readingsOf, report, worstColor } from './band'
+import type { BandInput, Readings, Span } from './band'
 import { ladders } from './config'
 import { duration } from './forecast'
-import type { Implementer, MainSession, Reading } from '../types'
+import type { Implementer, LevelName, MainSession, Reading } from '../types'
 
 const MIN = 60_000
 const HOUR = 3_600_000
@@ -481,7 +481,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'spend_limit', percentUsed: 30, resetsAt: at(HOUR) },
@@ -507,7 +507,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'spend_limit', percentUsed: 100, resetsAt: at(HOUR) },
@@ -533,7 +533,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'five_hour', percentUsed: 30, resetsAt: at(-MIN) },
@@ -559,7 +559,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'five_hour', percentUsed: 100, resetsAt: at(-MIN) },
@@ -585,7 +585,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'five_hour', percentUsed: 30, resetsAt: at(0) },
@@ -611,7 +611,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'five_hour', percentUsed: 30 },
@@ -689,7 +689,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: WEST,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: FIVE,
@@ -767,7 +767,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: HOT,
@@ -793,7 +793,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: CASE_1,
@@ -819,7 +819,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: true, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: true, rise: null },
           windows: [
             {
               limit: CASE_3,
@@ -845,7 +845,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: YOUNG,
@@ -871,7 +871,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: YOUNG,
@@ -897,7 +897,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { ...YOUNG, percentUsed: 100 },
@@ -923,7 +923,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             {
               limit: { kind: 'five_hour', percentUsed: 100, resetsAt: at(2.5 * HOUR) },
@@ -961,7 +961,7 @@ describe('readingsOf', () => {
           now: NOW,
           offset: ZERO,
           main: { status: 'idle', cache: null },
-          context: { figure: { percent: 10, level: 'ok', range: '<45%', stage: 0 }, isBurst: false, rise: null },
+          context: { figure: { percent: 10, level: 'ok', range: '<35%', stage: 0 }, isBurst: false, rise: null },
           windows: [
             expect.objectContaining({ label: '5h' }),
             expect.objectContaining({ label: '7d' }),
@@ -1005,6 +1005,29 @@ describe('report', () => {
 
     expect(lines.map(line => line.split(' ')[0]).filter(word => word === '5h' || word === '7d')).toEqual(['5h', '7d'])
   })
+})
+
+describe('worstColor', () => {
+  const base = readingsOf(input(0, [{ kind: 'five_hour', percentUsed: 46, resetsAt: at(2.5 * HOUR) }]))
+
+  for (const row of [
+    { name: '[Success] When: all levels are ok ; Should: give inactive', context: 'ok', windows: ['ok', 'ok'], expected: 'inactive' },
+    { name: '[Success] When: only the 5h pace is hot ; Should: give claude', context: 'ok', windows: ['hot', 'ok'], expected: 'claude' },
+    { name: '[Success] When: only the 7d pace is warm ; Should: give warning', context: 'ok', windows: ['ok', 'warm'], expected: 'warning' },
+    { name: '[Success] When: only the context is full ; Should: give error', context: 'full', windows: ['ok', 'ok'], expected: 'error' },
+    { name: '[Success] When: there is no window and no figure ; Should: give inactive', context: null, windows: [], expected: 'inactive' },
+    { name: '[Success] When: a window has no pace and the context is warm ; Should: give warning', context: 'warm', windows: [null], expected: 'warning' },
+  ] satisfies { name: string; context: LevelName | 'ok' | null; windows: (LevelName | 'ok' | null)[]; expected: Color }[]) {
+    test(row.name, () => {
+      const readings: Readings = {
+        ...base,
+        context: { figure: row.context === null ? null : { percent: 0, level: row.context, range: '', stage: 0 }, isBurst: false, rise: null },
+        windows: row.windows.flatMap(level => base.windows.map(one => ({ ...one, pace: level === null ? null : { value: 0, level, range: '', reset: 0 } }))),
+      }
+
+      expect(worstColor(readings)).toBe(row.expected)
+    })
+  }
 })
 
 describe('fit', () => {

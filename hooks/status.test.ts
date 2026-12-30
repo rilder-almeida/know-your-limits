@@ -64,8 +64,8 @@ describe('status', () => {
         'session cache: active, 1h lifetime, 187k to write again once cold',
         'fresh session: starts at 6% (63k)',
         'idle implementers:',
-        'headroom: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until 15:14).',
-        'headroom: start a fresh agent instead of resuming impl-p1 (e5f6a7b): cheaper (212k context, past the 165k it began editing at; cache cold).',
+        'know-your-limits: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until 15:14).',
+        'know-your-limits: start a fresh agent instead of resuming impl-p1 (e5f6a7b): cheaper (212k context, past the 165k it began editing at; cache cold).',
       ],
     },
     {
@@ -142,7 +142,7 @@ describe('status', () => {
       idle: [],
       isAutoCompactOn: false,
       expected: [
-        'context: 30% used, level ok, next level warm at 45%, burst on: up 12% in the last 1 tool call',
+        'context: 30% used, level ok, next level warm at 35%, burst on: up 12% in the last 1 tool call',
         '5h window: 3% used, 64% projected at the reset, no pace yet, warming up for 20m, lasts to its reset, resets in 4h50 (19:26)',
         'session cache: no reading yet',
         'fresh session: no reading',
@@ -156,7 +156,7 @@ describe('status', () => {
       idle: [implementer('a1b2c3d4', 'fix-r3', 150_000, NOW - 22 * MIN)],
       isAutoCompactOn: false,
       expected: [
-        'context: 12% used, level ok, next level warm at 45%',
+        'context: 12% used, level ok, next level warm at 35%',
         '5h window: 100% used, 146% projected at the reset, pace +100%, level over, out now, resets in 1h34 (16:10)',
         'session cache: no reading yet',
         'fresh session: no reading',
@@ -169,7 +169,7 @@ describe('status', () => {
       idle: [],
       isAutoCompactOn: false,
       expected: [
-        'context: 12% used, level ok, next level warm at 45%',
+        'context: 12% used, level ok, next level warm at 35%',
         'rate-limit windows: none (no subscription)',
         'session cache: cold, 1h lifetime, 150k to write again once cold',
         'fresh session: no reading',
@@ -182,7 +182,7 @@ describe('status', () => {
       fresh: null,
       idle: [],
       isAutoCompactOn: false,
-      expected: ['context: 12% used, level ok, next level warm at 45%', 'other window: 30% used, no pace', 'session cache: no reading yet', 'fresh session: no reading', 'idle implementers: none'],
+      expected: ['context: 12% used, level ok, next level warm at 35%', 'other window: 30% used, no pace', 'session cache: no reading yet', 'fresh session: no reading', 'idle implementers: none'],
     },
     {
       name: '[Success] When: four implementers are idle ; Should: list all four in the order given',
@@ -191,15 +191,15 @@ describe('status', () => {
       idle: ['a', 'b', 'c', 'd'].map(id => implementer(id.repeat(8), `impl-${id}`, 212_000, NOW - 3 * HOUR)),
       isAutoCompactOn: false,
       expected: [
-        'context: 12% used, level ok, next level warm at 45%',
+        'context: 12% used, level ok, next level warm at 35%',
         'rate-limit windows: none (no subscription)',
         'session cache: no reading yet',
         'fresh session: no reading',
         'idle implementers:',
-        'headroom: start a fresh agent instead of resuming impl-a (aaaaaaa): cheaper (212k context, past the 165k it began editing at; cache cold).',
-        'headroom: start a fresh agent instead of resuming impl-b (bbbbbbb): cheaper (212k context, past the 165k it began editing at; cache cold).',
-        'headroom: start a fresh agent instead of resuming impl-c (ccccccc): cheaper (212k context, past the 165k it began editing at; cache cold).',
-        'headroom: start a fresh agent instead of resuming impl-d (ddddddd): cheaper (212k context, past the 165k it began editing at; cache cold).',
+        'know-your-limits: start a fresh agent instead of resuming impl-a (aaaaaaa): cheaper (212k context, past the 165k it began editing at; cache cold).',
+        'know-your-limits: start a fresh agent instead of resuming impl-b (bbbbbbb): cheaper (212k context, past the 165k it began editing at; cache cold).',
+        'know-your-limits: start a fresh agent instead of resuming impl-c (ccccccc): cheaper (212k context, past the 165k it began editing at; cache cold).',
+        'know-your-limits: start a fresh agent instead of resuming impl-d (ddddddd): cheaper (212k context, past the 165k it began editing at; cache cold).',
       ],
     },
     {
@@ -213,8 +213,8 @@ describe('status', () => {
       idle: [],
       isAutoCompactOn: false,
       expected: [
-        'context: 12% used, level ok, next level warm at 45%',
-        '7d window: 54% used, 193% projected at the reset, pace +201%, level over, runs out in 1d 10h (Thursday at 01:06), resets in 4d 8h (Saturday at 22:36), burst on: 1.3% per hour over the last 3 hours',
+        'context: 12% used, level ok, next level warm at 35%',
+        '7d window: 54% used, 193% projected at the reset, pace +201%, level over, runs out in 1d 10h (Thursday at 01:06), resets in 4d 8h (Saturday at 22:36), burst on: 1.3% per hour over the last 6 hours',
         'session cache: no reading yet',
         'fresh session: no reading',
         'idle implementers: none',
@@ -226,7 +226,7 @@ describe('status', () => {
       fresh: null,
       idle: [],
       isAutoCompactOn: false,
-      expected: ['context: 12% used, level ok, next level warm at 45%', 'rate-limit windows: none (no subscription)', 'session cache: no reading yet', 'fresh session: no reading', 'idle implementers: none'],
+      expected: ['context: 12% used, level ok, next level warm at 35%', 'rate-limit windows: none (no subscription)', 'session cache: no reading yet', 'fresh session: no reading', 'idle implementers: none'],
     },
     {
       name: '[Success] When: auto-compact is on ; Should: suggest turning it off right after the context line',
@@ -235,8 +235,8 @@ describe('status', () => {
       idle: [],
       isAutoCompactOn: true,
       expected: [
-        'context: 12% used, level ok, next level warm at 45%',
-        'auto-compact is on: headroom works best with it off, see /config',
+        'context: 12% used, level ok, next level warm at 35%',
+        'auto-compact is on: know-your-limits works best with it off, see /config',
         '5h window: 100% used, 146% projected at the reset, pace +100%, level over, out now, resets in 1h34 (16:10)',
         'session cache: no reading yet',
         'fresh session: no reading',

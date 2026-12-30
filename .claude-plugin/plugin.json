@@ -1,6 +1,6 @@
 {
-  "name": "headroom",
-  "version": "1.2.0",
+  "name": "know-your-limits",
+  "version": "1.0.0",
   "description": "Alerts, asks or blocks as the context window fills and the rate-limit pace runs hot.",
   "author": {
     "name": "Rilder Almeida"
@@ -11,7 +11,7 @@
     "context_warm_at": {
       "type": "number",
       "title": "Context warm at (%)",
-      "default": 45,
+      "default": 35,
       "description": "Context window fill, in percent, where the warm level starts."
     },
     "context_warm_action": {
@@ -24,7 +24,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the context warm level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What know-your-limits does at the context warm level: none, alert (row and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "context_hot_at": {
       "type": "number",
@@ -42,7 +42,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the context hot level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What know-your-limits does at the context hot level: none, alert (row and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "context_full_at": {
       "type": "number",
@@ -60,7 +60,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the context full level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What know-your-limits does at the context full level: none, alert (row and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "context_margin": {
       "type": "number",
@@ -84,7 +84,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the pace warm level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What know-your-limits does at the pace warm level: none, alert (row and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "pace_hot_at": {
       "type": "number",
@@ -102,7 +102,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the pace hot level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What know-your-limits does at the pace hot level: none, alert (row and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "pace_over_at": {
       "type": "number",
@@ -120,7 +120,7 @@
         "ask",
         "block"
       ],
-      "description": "What headroom does at the pace over level: none, alert (band and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
+      "description": "What know-your-limits does at the pace over level: none, alert (row and a note to Claude), ask (confirm once before the next tool call) or block (refuse tool calls)."
     },
     "pace_5h_margin": {
       "type": "number",
@@ -137,8 +137,8 @@
     "wake_at": {
       "type": "number",
       "title": "Wake at (%)",
-      "default": 75,
-      "description": "When the 5-hour window passes this percent, headroom wakes the session at its reset. 0 turns the timer off."
+      "default": 0,
+      "description": "When the 5-hour window passes this percent, know-your-limits wakes the session at its reset. 0 turns the timer off."
     },
     "burst_5h_factor": {
       "type": "number",
@@ -173,7 +173,7 @@
     "burst_7d_hours": {
       "type": "number",
       "title": "7d burst lookback (hours)",
-      "default": 3,
+      "default": 6,
       "description": "How far back the 7-day usage burst measures recent spend. One point of the 7-day window is about 1h40 of sustainable spend, so a lookback under a few hours sees too few points."
     },
     "burst_context_calls": {
@@ -204,7 +204,7 @@
       "type": "number",
       "title": "Pace warm-up (%)",
       "default": 10,
-      "description": "The share of a window, from its start, where headroom reports no pace yet because too little time passed to measure it. Below 100."
+      "description": "The share of a window, from its start, where know-your-limits reports no pace yet because too little time passed to measure it. Below 100."
     },
     "wake_delay_seconds": {
       "type": "number",
@@ -216,13 +216,13 @@
       "type": "string",
       "title": "Burst symbol",
       "default": "󰈸",
-      "description": "The mark the band shows while a burst is on. The default is the Nerd Font fire icon (nf-md-fire, U+F0238): without a Nerd Font in the terminal it shows as an empty box, so set a plain character such as ! instead."
+      "description": "The mark the row shows while a burst is on. The default is the Nerd Font fire icon (nf-md-fire, U+F0238): without a Nerd Font in the terminal it shows as an empty box, so set a plain character such as * instead."
     },
     "agents_note": {
       "type": "boolean",
       "title": "Subagent resume note",
       "default": true,
-      "description": "Add a note to each subagent report on whether resuming an idle implementer costs less than a fresh agent, and show idle implementers on the band."
+      "description": "Add a note to each subagent report on whether resuming an idle implementer costs less than a fresh agent, and show idle implementers on the row."
     }
   }
 }

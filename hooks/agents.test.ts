@@ -50,37 +50,37 @@ describe('noteOf', () => {
     [
       '[Success] When: cache warm and context under began ; Should: say resuming is cheaper until the deadline',
       one(150_000, NOW - MIN),
-      'headroom: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until 21:14).',
+      'know-your-limits: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until 21:14).',
     ],
     [
       '[Success] When: cache warm and context past began ; Should: say resume before the deadline only',
       one(260_000, NOW - MIN),
-      'headroom: resume fix-r3 (a1b2c3d) before 21:14 only: after that a fresh agent is cheaper (260k context, past the 165k it began editing at).',
+      'know-your-limits: resume fix-r3 (a1b2c3d) before 21:14 only: after that a fresh agent is cheaper (260k context, past the 165k it began editing at).',
     ],
     [
       '[Success] When: cache cold and context under began ; Should: say resuming is no dearer',
       one(150_000, NOW - 6 * MIN),
-      'headroom: resume fix-r3 (a1b2c3d): no dearer than a fresh agent (150k context, under the 165k it began editing at; cache cold).',
+      'know-your-limits: resume fix-r3 (a1b2c3d): no dearer than a fresh agent (150k context, under the 165k it began editing at; cache cold).',
     ],
     [
       '[Success] When: cache cold and context past began ; Should: say start a fresh agent',
       one(260_000, NOW - 6 * MIN),
-      'headroom: start a fresh agent instead of resuming fix-r3 (a1b2c3d): cheaper (260k context, past the 165k it began editing at; cache cold).',
+      'know-your-limits: start a fresh agent instead of resuming fix-r3 (a1b2c3d): cheaper (260k context, past the 165k it began editing at; cache cold).',
     ],
     [
       '[Success] When: no last request ; Should: count the cache as cold',
       one(150_000, null),
-      'headroom: resume fix-r3 (a1b2c3d): no dearer than a fresh agent (150k context, under the 165k it began editing at; cache cold).',
+      'know-your-limits: resume fix-r3 (a1b2c3d): no dearer than a fresh agent (150k context, under the 165k it began editing at; cache cold).',
     ],
     [
       '[Success] When: context equals began ; Should: count it as under began',
       one(165_000, NOW - 6 * MIN),
-      'headroom: resume fix-r3 (a1b2c3d): no dearer than a fresh agent (165k context, under the 165k it began editing at; cache cold).',
+      'know-your-limits: resume fix-r3 (a1b2c3d): no dearer than a fresh agent (165k context, under the 165k it began editing at; cache cold).',
     ],
     [
       '[Success] When: the deadline is now ; Should: count the cache as cold',
       one(260_000, NOW - 5 * MIN),
-      'headroom: start a fresh agent instead of resuming fix-r3 (a1b2c3d): cheaper (260k context, past the 165k it began editing at; cache cold).',
+      'know-your-limits: start a fresh agent instead of resuming fix-r3 (a1b2c3d): cheaper (260k context, past the 165k it began editing at; cache cold).',
     ],
   ] as const) {
     test(name, () => {
@@ -92,12 +92,12 @@ describe('noteOf', () => {
     [
       '[Success] When: warm and under began ; Should: give the clock the deadline',
       one(150_000, NOW - MIN),
-      `headroom: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until ${NOW + 4 * MIN}).`,
+      `know-your-limits: resume fix-r3 (a1b2c3d): cheaper than a fresh agent (150k context, under the 165k it began editing at; cache warm until ${NOW + 4 * MIN}).`,
     ],
     [
       '[Success] When: warm and past began ; Should: give the clock the deadline',
       one(260_000, NOW - MIN),
-      `headroom: resume fix-r3 (a1b2c3d) before ${NOW + 4 * MIN} only: after that a fresh agent is cheaper (260k context, past the 165k it began editing at).`,
+      `know-your-limits: resume fix-r3 (a1b2c3d) before ${NOW + 4 * MIN} only: after that a fresh agent is cheaper (260k context, past the 165k it began editing at).`,
     ],
   ] as const) {
     test(name, () => {

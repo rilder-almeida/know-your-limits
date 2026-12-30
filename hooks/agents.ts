@@ -53,13 +53,13 @@ export const noteOf = (one: Implementer, now: number, at: (ms: number) => string
 
   if (deadline === null) {
     return verdictOf(one, now) === 'resume'
-      ? `headroom: resume ${name}: no dearer than a fresh agent (${context}, under the ${began} it began editing at; cache cold).`
-      : `headroom: start a fresh agent instead of resuming ${name}: cheaper (${context}, past the ${began} it began editing at; cache cold).`
+      ? `know-your-limits: resume ${name}: no dearer than a fresh agent (${context}, under the ${began} it began editing at; cache cold).`
+      : `know-your-limits: start a fresh agent instead of resuming ${name}: cheaper (${context}, past the ${began} it began editing at; cache cold).`
   }
 
   return isUnder
-    ? `headroom: resume ${name}: cheaper than a fresh agent (${context}, under the ${began} it began editing at; cache warm until ${at(deadline)}).`
-    : `headroom: resume ${name} before ${at(deadline)} only: after that a fresh agent is cheaper (${context}, past the ${began} it began editing at).`
+    ? `know-your-limits: resume ${name}: cheaper than a fresh agent (${context}, under the ${began} it began editing at; cache warm until ${at(deadline)}).`
+    : `know-your-limits: resume ${name} before ${at(deadline)} only: after that a fresh agent is cheaper (${context}, past the ${began} it began editing at).`
 }
 
 /** The time left on a warm deadline as an upper bound in whole minutes, `<Nm`; null when not warm. */

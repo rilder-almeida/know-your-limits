@@ -7,7 +7,7 @@ import { contextRise, lookbackOf, usageRate } from './burst'
 import { duration, projectionOf } from './forecast'
 import type { Projection } from './forecast'
 import { summary } from './summary'
-import { contextHit, isKind, KINDS, paceOf, rangeOf, signed, stageOf, timingOf, windowHit, windowOf } from './levels'
+import { contextHit, isKind, KINDS, paceOf, rangeOf, signed, stageOf, timingOf, STEEPNESS, windowHit, windowOf } from './levels'
 import type { Kind, Limit } from './levels'
 
 /** What the band draws from: the last reading, the window history, burst samples and latches, the recorded implementers, the main session's state and prompt cache, the configuration, the time and the local offset from UTC at a given time, in minutes as `Date.getTimezoneOffset` gives it. */
@@ -140,6 +140,19 @@ export const COLORS: Record<LevelName | 'ok', Color> = {
   over: 'error',
 }
 
+const RISE: readonly (LevelName | 'ok')[] = STEEPNESS
+
+/** The color of the worst level among the context and the windows. */
+export const worstColor = (readings: Readings): Color =>
+  COLORS[
+    RISE[
+      Math.max(
+        RISE.indexOf(readings.context.figure?.level ?? 'ok'),
+        ...readings.windows.map(one => RISE.indexOf(one.pace?.level ?? 'ok')),
+      )
+    ] ?? 'ok'
+  ]
+
 const MARKS: Record<LevelName | 'ok', string> = {
   ok: '',
   warm: '!',
@@ -267,10 +280,10 @@ const windowLine = (one: WindowReading): string => {
   return `${head}${`pace ${signed(one.pace.value)}`.padEnd(11)}${`${one.pace.level} ${one.pace.range}`.padEnd(17)}${out}`
 }
 
-/** The line that suggests turning auto-compact off, for the text of `/headroom` and the answer of `headroom_status`. */
-export const AUTO_COMPACT = 'auto-compact is on: headroom works best with it off, see /config'
+/** The line that suggests turning auto-compact off, for the text of `/know-your-limits` and the answer of `know_your_limits_status`. */
+export const AUTO_COMPACT = 'auto-compact is on: know-your-limits works best with it off, see /config'
 
-/** The text report of `/headroom` and the wake prompt: the context line, one line per window, then the summary. */
+/** The text report of `/know-your-limits` and the wake prompt: the context line, one line per window, then the summary. */
 export const report = (band: BandInput): string => {
   const readings = readingsOf(band)
   const { context } = readings
