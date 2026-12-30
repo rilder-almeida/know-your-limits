@@ -105,6 +105,7 @@ declare module 'claude-code' {
       history: Shaped<Partial<Record<string, HistoryEntry[]>> | null>
       pane: boolean
       sections: Sections
+      asksOff: boolean
       samples: Samples
       trail: number[]
       latches: Latches

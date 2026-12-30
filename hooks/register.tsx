@@ -4,12 +4,12 @@ import type { AgentInfo, AgentStatus, ElementConstructor, EngineInterface, Plugi
 import type { Active, Answered, Armed, Grant, Held, Hit, Implementers, Latches, MainSession, Pending, Reading, Samples, Sections, Told } from '../types'
 import { contextOf, deadlineOf, EDITS, idleOf, isIdle, isWarm, newestFirst, newestIdle, notesOf, refresh } from './agents'
 import { DARK, contextRise, contextRule, follow, isKept, isSamples, keepOf, latch, lookbackOf, record, span, usageRate, usageRule } from './burst'
-import { AUTO_COMPACT, compact, fit, readingsOf, report, worstColor } from './band'
+import { AUTO_COMPACT, compact, fit, readingsOf, report, width, worstColor } from './band'
 import type { BandInput, Readings, Span, WindowReading } from './band'
 import { ladders } from './config'
 import type { Ladders, Tuning } from './config'
 import { duration } from './forecast'
-import { freshOf, panelRows } from './panel'
+import { asksLabel, freshOf, panelRows } from './panel'
 import { commitShared, pathsOf, readHistory, tenth } from './state'
 import type { Derived, Paths, SessionEntry, Shared } from './state'
 import { status } from './status'
@@ -17,6 +17,7 @@ import { clockAt } from './summary'
 import type { Kind, Resets } from './levels'
 import {
   answer,
+  atLeast,
   audible,
   contextHit,
   effective,
@@ -49,6 +50,7 @@ const reading = atom({ plugin: 'know-your-limits', key: 'reading' } as const, nu
 const history = atom({ plugin: 'know-your-limits', key: 'history' } as const, null as Shared['history'] | null, { shape: 'history-1' })
 const pane = atom({ plugin: 'know-your-limits', key: 'pane' } as const, false)
 const sections = atom({ plugin: 'know-your-limits', key: 'sections' } as const, { summary: false, help: false } as Sections)
+const asksOff = atom({ plugin: 'know-your-limits', key: 'asksOff' } as const, false)
 const samples = atom({ plugin: 'know-your-limits', key: 'samples' } as const, {} as Samples)
 const trail = atom({ plugin: 'know-your-limits', key: 'trail' } as const, [] as number[])
 const latches = atom({ plugin: 'know-your-limits', key: 'latches' } as const, {} as Latches)
@@ -318,7 +320,7 @@ const forgetAnswer = (state: Live): void => {
   state.dropped = state.active.context ?? state.dropped
   state.active = { ...state.active, context: null }
   state.epoch += 1
-  state.grant = state.grant === 'blocked' && effective(state.active) === 'ask' ? 'blocked' : 'pending'
+  state.grant = state.grant === 'blocked' && atLeast(effective(state.active), 'ask') ? 'blocked' : 'pending'
 }
 
 const actionOf = (state: Live) =>
@@ -332,6 +334,62 @@ const isGating = ($: EngineInterface, state: Live | null): boolean => {
 
     return false
   }
+}
+
+const ASKS_KEY = 'asksOff'
+
+const mirrorAsks = async ($: EngineInterface, isOff: boolean): Promise<void> => {
+  try {
+    if ((await read($, asksOff)) !== isOff) {
+      await update($, asksOff, () => isOff)
+    }
+  } catch (error) {
+    $.ui.log(`know-your-limits: the asks button could not be drawn again: ${String(error)}`, { to: 'debug' })
+  }
+}
+
+const isAsksOff = async ($: EngineInterface): Promise<boolean> => {
+  const isOff = await $.store.get(ASKS_KEY).then(
+    value => value === true,
+    (error: unknown) => {
+      $.ui.log(`know-your-limits: the choice to turn asks off could not be read: ${String(error)}`, { to: 'debug' })
+
+      return false
+    },
+  )
+
+  await mirrorAsks($, isOff)
+
+  return isOff
+}
+
+const endBlock = async ($: EngineInterface): Promise<void> => {
+  if (live?.grant !== 'blocked') {
+    return
+  }
+
+  live.grant = 'pending'
+  await update($, grant, () => 'pending' as const).catch((error: unknown) => {
+    $.ui.log(`know-your-limits: the end of the block could not be kept: ${String(error)}`, { to: 'debug' })
+  })
+}
+
+const turnAsks = async ($: EngineInterface, isOff: boolean): Promise<boolean> => {
+  const isStored = await $.store.set(ASKS_KEY, isOff).then(
+    () => true,
+    (error: unknown) => {
+      $.ui.log(`know-your-limits: the choice to turn asks off could not be stored: ${String(error)}`, { to: 'debug' })
+
+      return false
+    },
+  )
+
+  if (isStored) {
+    await mirrorAsks($, isOff)
+    await endBlock($)
+  }
+
+  return isStored
 }
 
 const measureNow = async (
@@ -1247,6 +1305,7 @@ const atSwap = ($: EngineInterface): Record<Key, Crossing | 'stays behind'> => (
   armedFor: across('reset timer', () => read($, armedFor), was => update($, armedFor, now => now ?? (timer === null ? null : was))),
   pending: across('waiting lines', () => read($, pending), was => amend($, now => joined(withoutContext(was), now))),
   sections: across('panel sections', () => read($, sections), was => update($, sections, () => was)),
+  asksOff: across('asks button', () => read($, asksOff), was => update($, asksOff, () => was)),
   pane: across('open panel', () => read($, pane), async was => {
     const isOpen = (await isPaneListed($)) ?? was
 
@@ -1291,6 +1350,13 @@ const flip = async ($: EngineInterface, name: (typeof SECTIONS)[number]): Promis
   })
 }
 
+const CONTINUE_OFF = 'Continue, and turn asks off'
+const TURN_OFF = 'Turn asks off'
+const QUESTIONS = {
+  ask: ['Block tools until this level changes?', ['Continue', 'Block', CONTINUE_OFF]],
+  block: ['Tools are blocked until this level changes.', ['Keep blocked', TURN_OFF]],
+} as const
+
 const row = (Text: ElementConstructor<TextProps>, spans: readonly Span[], key: string) => (
   <Text key={key} wrap="truncate-end">
     {spans.length === 0
@@ -1323,6 +1389,7 @@ export const register: Register = (on, options) => {
     }
 
     await loadSections($)
+    await isAsksOff($)
     await loadPane($)
 
     const armed = await read($, armedFor)
@@ -1439,6 +1506,7 @@ export const register: Register = (on, options) => {
 
   on('session.measure', async ($, e, next) => {
     await measure($, config, e)
+    await isAsksOff($)
 
     return next(e)
   })
@@ -1455,19 +1523,31 @@ export const register: Register = (on, options) => {
       const action = actionOf(state)
       const reason = loud(state.active, readings)
 
-      if (action === 'block') {
+      if (!atLeast(action, 'ask')) {
+        return next(e)
+      }
+
+      if (await isAsksOff($)) {
+        await endBlock($)
+
+        return next(e)
+      }
+
+      if (state.grant === 'blocked') {
         return { deny: reason }
       }
 
-      if (action !== 'ask' || (await $.session.surfaces()).length === 0) {
-        return next(e)
+      if ((await $.session.surfaces()).length === 0) {
+        return action === 'block' ? { deny: reason } : next(e)
       }
 
       const asked = state.epoch
 
-      if (state.grant === 'granted') {
+      if (action === 'ask' && state.grant === 'granted') {
         return next(e)
       }
+
+      const [question, options] = QUESTIONS[action === 'block' ? 'block' : 'ask']
 
       if (asking?.epoch !== asked) {
         asking = {
@@ -1475,7 +1555,7 @@ export const register: Register = (on, options) => {
           active: state.active,
           resets: state.resets,
           answer: $.ui
-            .ask(`${reason}\nBlock tools until this level changes?`, ['Continue', 'Block'])
+            .ask(`${reason}\n${question}`, options)
             .catch((error: unknown) => {
               $.ui.log(`know-your-limits: the ask got no answer: ${String(error)}`, { to: 'debug' })
 
@@ -1487,7 +1567,15 @@ export const register: Register = (on, options) => {
       const shown = asking
       const reply = (await shown.answer).trim()
 
-      if (reply !== '' && reply !== 'Continue' && reply !== 'Block') {
+      if (reply === options.at(-1) && (await turnAsks($, true))) {
+        if (asking === shown) {
+          asking = null
+        }
+
+        return next(e)
+      }
+
+      if (reply !== '' && !options.some(option => option === reply)) {
         if (asking === shown) {
           asking = null
         }
@@ -1501,11 +1589,15 @@ export const register: Register = (on, options) => {
 
       asking = null
 
-      if (reply === '') {
+      if (reply === TURN_OFF) {
+        return { deny: reason }
+      }
+
+      if (reply === '' && action === 'ask') {
         return next(e)
       }
 
-      state.grant = reply === 'Continue' ? 'granted' : 'blocked'
+      state.grant = reply === 'Continue' || reply === CONTINUE_OFF ? 'granted' : 'blocked'
 
       if (state.grant === 'granted') {
         state.answered = answer(shown.active, state.answered, shown.resets, config.tuning)
@@ -1519,12 +1611,12 @@ export const register: Register = (on, options) => {
 
       await update($, grant, () => state.grant)
     }
-  }).catch(($, e, next) => {
+  }).catch(async ($, e, next) => {
     if (next.called) {
       return next(e)
     }
 
-    if (isGating($, live)) {
+    if (isGating($, live) && !(await isAsksOff($))) {
       return {
         deny: 'know-your-limits: its guard failed while block was on, so tools stay blocked. Try again, or run /plugin disable know-your-limits.',
       }
@@ -1653,11 +1745,17 @@ export const register: Register = (on, options) => {
     await read($, tick)
     const band = await bandOf($, config, await read($, reading))
     const isOpen = await read($, pane)
+    const isOff = await read($, asksOff)
+    const bell = isOff ? config.bells.off : config.bells.on
     const { Box, Text, Button } = $.ui.resolve(e)
     const mine = (
       <Box key="band-head" flexDirection="row">
-        {row(Text, fit(compact(band), e.props.bodyColumns - 10), 'band')}
+        {row(Text, fit(compact(band), e.props.bodyColumns - 11 - width(bell)), 'band')}
         <Box flexGrow={1} />
+        <Button key="asks" plain label={asksLabel(isOff)} onPress={() => turnAsks($, !isOff)}>
+          <Text color={isOff ? 'warning' : 'subtle'}>{bell}</Text>
+        </Button>
+        <Text> </Text>
         <Button key="panel" plain label={isOpen ? '[close]' : '[details]'} onPress={() => (isOpen ? closePane($) : openPane($))}>
           <Text color={worstColor(readingsOf(band))}>{isOpen ? '[close]' : '[details]'}</Text>
         </Button>
@@ -1683,6 +1781,7 @@ export const register: Register = (on, options) => {
       return undefined
     })
     const open = await read($, sections)
+    const isOff = await read($, asksOff)
     const drawn = panelRows({
       band: await bandOf($, config, await read($, reading)),
       fresh: freshOf(usage?.context.breakdown),
@@ -1690,8 +1789,10 @@ export const register: Register = (on, options) => {
       columns: e.props.bodyColumns,
       placement: e.props.placement,
       sections: open,
+      isAsksOff: isOff,
     })
     const { Box, Text, Button } = $.ui.resolve(e)
+    const asksButton = <Button key="asks" hotkey="a" plain label={drawn.footer.asks} onPress={() => turnAsks($, !isOff)} />
 
     return (
       <Box flexDirection="column" flexGrow={1}>
@@ -1713,7 +1814,10 @@ export const register: Register = (on, options) => {
           <Button key="summary" hotkey="s" plain label={drawn.footer.summary} onPress={() => flip($, 'summary')} />
           <Text wrap="truncate-end">{'   '}</Text>
           <Button key="help" hotkey="h" plain label={drawn.footer.help} onPress={() => flip($, 'help')} />
+          {drawn.footer.isSplit ? null : <Text wrap="truncate-end">{'   '}</Text>}
+          {drawn.footer.isSplit ? null : asksButton}
         </Box>
+        {drawn.footer.isSplit ? asksButton : null}
       </Box>
     )
   })

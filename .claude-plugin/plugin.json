@@ -218,6 +218,18 @@
       "default": "󰈸",
       "description": "The mark the row shows while a burst is on. The default is the Nerd Font fire icon (nf-md-fire, U+F0238): without a Nerd Font in the terminal it shows as an empty box, so set a plain character such as * instead."
     },
+    "asks_on_symbol": {
+      "type": "string",
+      "title": "Asks on symbol",
+      "default": "󰂚",
+      "description": "The button on the row while know-your-limits may ask or block. The default is the Nerd Font bell (nf-md-bell, U+F009A): without a Nerd Font in the terminal it shows as an empty box, so set a plain character such as + instead."
+    },
+    "asks_off_symbol": {
+      "type": "string",
+      "title": "Asks off symbol",
+      "default": "󰂛",
+      "description": "The button on the row while asks are off: know-your-limits asks and blocks nothing in any session. The default is the Nerd Font bell with a line through it (nf-md-bell_off, U+F009B). Without a Nerd Font, set a plain character such as - instead."
+    },
     "agents_note": {
       "type": "boolean",
       "title": "Subagent resume note",

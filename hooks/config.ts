@@ -2,12 +2,13 @@ import type { Action, Level, Tuning } from '../types'
 
 export type { Tuning }
 
-/** Both ladders, the reset-timer threshold, the burst symbol, the tuning numbers and whether the resume note is on, as configured. */
+/** Both ladders, the reset-timer threshold, the burst symbol, the signs of the asks button, the tuning numbers and whether the resume note is on, as configured. */
 export type Ladders = {
   context: readonly Level[]
   pace: readonly Level[]
   wakeAt: number
   symbol: string
+  bells: { on: string; off: string }
   tuning: Tuning
   agentsNote: boolean
 }
@@ -30,6 +31,10 @@ const DEFAULTS: { context: readonly Level[]; pace: readonly Level[] } = {
 const DEFAULT_WAKE_AT = 0
 
 const DEFAULT_SYMBOL = '\u{F0238}'
+
+const DEFAULT_BELLS = { on: '\u{F009A}', off: '\u{F009B}' }
+
+const sign = (value: unknown, fallback: string): string => (typeof value === 'string' && value.trim() !== '' ? value.trim() : fallback)
 
 const number = (value: unknown, fallback: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : fallback
@@ -175,7 +180,8 @@ export const ladders = (options: Record<string, unknown>): Ladders => {
     pace,
     wakeAt,
     tuning: tuned,
-    symbol: typeof options.burst_symbol === 'string' && options.burst_symbol.trim() !== '' ? options.burst_symbol.trim() : DEFAULT_SYMBOL,
+    symbol: sign(options.burst_symbol, DEFAULT_SYMBOL),
+    bells: { on: sign(options.asks_on_symbol, DEFAULT_BELLS.on), off: sign(options.asks_off_symbol, DEFAULT_BELLS.off) },
     agentsNote: options.agents_note !== false,
   }
 }

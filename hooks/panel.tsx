@@ -9,7 +9,7 @@ import { duration, two } from './forecast'
 import { signed, timingOf } from './levels'
 import { localOf, summary } from './summary'
 
-/** What the panel draws from: the band's input, the `fresh` figure, whether auto-compact is on, the body width in columns, where the pane sits (`dock` stacks the cards) and which sections are open. */
+/** What the panel draws from: the band's input, the `fresh` figure, whether auto-compact is on, the body width in columns, where the pane sits (`dock` stacks the cards), which sections are open and whether asks are off. */
 export type PanelInput = {
   band: BandInput
   fresh: Fresh | null
@@ -17,6 +17,7 @@ export type PanelInput = {
   columns: number
   placement: RenderPropsOf['Pane']['placement']
   sections: Sections
+  isAsksOff: boolean
 }
 
 const MIN = 60_000
@@ -25,6 +26,7 @@ const LABEL = 10
 const GAP = 5
 const SAMPLE = 9
 const WIDE = 65
+const FOOTER = 38
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -196,11 +198,11 @@ export const freshOf = (breakdown: SessionContextBreakdown | undefined): Fresh |
 
 const item = (sample: string, color: Color | undefined, text: string): Span[] => [
   { text: sample, color },
-  { text: `${' '.repeat(SAMPLE - width(sample))}${text}` },
+  { text: `${' '.repeat(Math.max(1, SAMPLE - width(sample)))}${text}` },
 ]
 
-/** The help section's rows: the legend of every glyph and sample, each sample in the color it has on screen, the burst sample drawn as `symbol`. */
-export const HELP = (symbol: string): Span[][] => [
+/** The help section's rows: the legend of every glyph and sample, each sample in the color it has on screen, the burst sample drawn as `symbol` and the asks button as `bells`. */
+export const HELP = (symbol: string, bells: Ladders['bells']): Span[][] => [
   [{ text: 'help                       [h]', isBold: true }],
   [],
   [{ text: 'bar', isBold: true }],
@@ -227,6 +229,8 @@ export const HELP = (symbol: string): Span[][] => [
   item(symbol, 'error', 'burst'),
   item('--', COLORS.ok, 'reset, no reading'),
   item('n/a', COLORS.ok, 'warming up, no level yet'),
+  item(bells.on, 'subtle', 'may ask or block tools'),
+  item(bells.off, 'warning', 'asks and blocks nothing'),
   [],
   [{ text: 'marks', isBold: true }],
   item('·', undefined, 'none, or between items'),
@@ -247,6 +251,7 @@ export const HELP = (symbol: string): Span[][] => [
   [{ text: 'keys', isBold: true }],
   item('s', undefined, 'summary'),
   item('h', undefined, 'help'),
+  item('a', undefined, 'asks on or off'),
   item('Esc', undefined, 'close'),
   [],
   [{ text: 'settings', isBold: true }],
@@ -260,9 +265,12 @@ const paired = ([left, right]: [Span[][], Span[][]], columns: number): Span[][] 
     return [...head, { text: ' '.repeat(columns - width(plain(head)) + GAP) }, ...(right[i] ?? [])]
   })
 
-/** The panel's rows: the help when open, cut to the body width; the window cards, then the `this session` and `subagents` cards, each pair side by side off the dock from 65 columns, else stacked, a blank row between; the summary when open, else empty; the labels of the two footer buttons, `▸` when a section is closed and `▾` when it is open. */
-export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][]; summary: string; footer: { summary: string; help: string } } => {
-  const { band, fresh, isAutoCompactOn, columns, placement, sections } = input
+/** What the asks button says. */
+export const asksLabel = (isOff: boolean): string => (isOff ? 'asks off' : 'asks on')
+
+/** The panel's rows: the help when open, cut to the body width; the window cards, then the `this session` and `subagents` cards, each pair side by side off the dock from 65 columns, else stacked, a blank row between; the summary when open, else empty; the labels of the footer buttons, `▸` when a section is closed and `▾` when it is open, and whether the asks button needs a line of its own. */
+export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][]; summary: string; footer: { summary: string; help: string; asks: string; isSplit: boolean } } => {
+  const { band, fresh, isAutoCompactOn, columns, placement, sections, isAsksOff } = input
   const readings = readingsOf(band)
   const isWide = placement !== 'dock' && columns >= WIDE
   const card = isWide ? Math.floor((columns - GAP) / 2) : columns
@@ -274,9 +282,9 @@ export const panelRows = (input: PanelInput): { help: Span[][]; cards: Span[][];
   const blocks = isWide ? pairs.map(pair => paired(pair, card)) : pairs.flat()
 
   return {
-    help: sections.help ? HELP(band.config.symbol).map(row => fit(row, columns)) : [],
+    help: sections.help ? HELP(band.config.symbol, band.config.bells).map(row => fit(row, columns)) : [],
     cards: blocks.filter(block => block.length > 0).flatMap((block, i) => (i === 0 ? block : [[], ...block])),
     summary: sections.summary ? summary(readings) : '',
-    footer: { summary: `${sections.summary ? '▾' : '▸'} summary`, help: `${sections.help ? '▾' : '▸'} help` },
+    footer: { summary: `${sections.summary ? '▾' : '▸'} summary`, help: `${sections.help ? '▾' : '▸'} help`, asks: asksLabel(isAsksOff), isSplit: columns < FOOTER },
   }
 }

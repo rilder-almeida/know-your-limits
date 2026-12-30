@@ -627,7 +627,7 @@ test('[Success] When: the band is narrower than the compact row ; Should: cut th
   const { measure } = await harness($, on)
 
   await measure(10)
-  const band = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 12 } })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal', props: { ...BAND.props, bodyColumns: 14 } })
 
   expect(await band.find({ type: 'Text', text: '●…' })).toBeDefined()
   expect(await band.find({ type: 'Text', text: '●○○○' })).toBeUndefined()
@@ -1145,13 +1145,14 @@ const gate = async (
   answers: (string | Promise<string>)[] = [],
   surfaces: RenderSurface[] | 'broken' = ['terminal'],
   over: Overrides = {},
+  stored: Record<string, unknown> = {},
 ) => {
   const asked: string[] = []
   const labels: string[] = []
   const ran: string[] = []
 
   on('ui.toast', () => ({ value: undefined }))
-  const { logs, clock } = await simulate(
+  const { logs, clock, store } = await simulate(
     $,
     on,
     {
@@ -1180,7 +1181,7 @@ const gate = async (
       },
       ...over,
     },
-    { start: { cwd: '/', surface: surfaces === 'broken' ? 'terminal' : surfaces[0] ?? null, isInteractive: false } },
+    { stored, start: { cwd: '/', surface: surfaces === 'broken' ? 'terminal' : surfaces[0] ?? null, isInteractive: false } },
   )
 
   const measure = (percent: number, rateLimits: SessionRateLimit[] = []) =>
@@ -1188,7 +1189,7 @@ const gate = async (
   const call = (id: string, agentId?: string) =>
     $.tool.call({ tool: 'Bash', command: 'ls', tool_use_id: id, agentId })
 
-  return { asked, labels, ran, logs, measure, call, clock }
+  return { asked, labels, ran, logs, measure, call, clock, store }
 }
 
 test('ask confirms once per level', async ($, on) => {
@@ -1201,7 +1202,7 @@ test('ask confirms once per level', async ($, on) => {
   expect(asked).toHaveLength(1)
   expect(asked[0]).toContain(LIMIT_80)
   expect(asked[0]).toContain('Block tools until this level changes?')
-  expect(labels).toEqual(['Continue', 'Block'])
+  expect(labels).toEqual(['Continue', 'Block', 'Continue, and turn asks off'])
   expect(ran).toEqual(['a', 'b'])
 })
 
@@ -1231,15 +1232,308 @@ test('a rise to another ask level asks again', async ($, on) => {
   expect(asked).toHaveLength(2)
 })
 
-test('block denies every call', { options: { context_full_action: 'block' } }, async ($, on) => {
-  const { asked, ran, measure, call } = await gate($, on)
+test('[Success] When: a level blocks and the person keeps it ; Should: ask once and refuse every call', { options: { context_full_action: 'block' } }, async ($, on) => {
+  const { asked, labels, ran, measure, call } = await gate($, on, ['Keep blocked'])
 
   await measure(80)
-  const got = await call('a')
+  const got = [await call('a'), await call('b')]
 
-  expect(got.deny).toContain(LIMIT_80)
+  expect(got.map(one => one.deny)).toEqual([LIMIT_80, LIMIT_80])
+  expect(asked).toEqual([`${LIMIT_80}\nTools are blocked until this level changes.`])
+  expect(labels).toEqual(['Keep blocked', 'Turn asks off'])
+  expect(ran).toEqual([])
+})
+
+test('[Success] When: the question of a level that blocks is closed ; Should: refuse this call and the next with no other question', { options: { context_full_action: 'block' } }, async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, ['dismiss'])
+
+  await measure(80)
+  const got = [await call('a'), await call('b')]
+
+  expect(got.map(one => one.deny)).toEqual([LIMIT_80, LIMIT_80])
+  expect(asked).toHaveLength(1)
+  expect(ran).toEqual([])
+})
+
+test('[Success] When: a level that blocks ends and comes back ; Should: ask again', { options: { context_full_action: 'block' } }, async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, ['Keep blocked', 'Keep blocked'])
+
+  await measure(80)
+  await call('a')
+  await measure(50)
+  await call('b')
+  await measure(80)
+  await call('c')
+
+  expect(asked).toHaveLength(2)
+  expect(ran).toEqual(['b'])
+})
+
+test('[Success] When: the person types a text at a level that blocks ; Should: refuse the call with the text and ask again at the next one', { options: { context_full_action: 'block' } }, async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, ['commit first', 'Keep blocked'])
+
+  await measure(80)
+  const got = [await call('a'), await call('b')]
+
+  expect(got.map(one => one.deny)).toEqual(['know-your-limits: this call did not run. The person answered: commit first', LIMIT_80])
+  expect(asked).toHaveLength(2)
+  expect(ran).toEqual([])
+})
+
+test('[Success] When: a level blocks and no surface can ask ; Should: refuse with no question', { options: { context_full_action: 'block' } }, async ($, on) => {
+  const { asked, ran, measure, call } = await gate($, on, [], [])
+
+  await measure(80)
+
+  expect((await call('a')).deny).toBe(LIMIT_80)
   expect(asked).toEqual([])
   expect(ran).toEqual([])
+})
+
+describe('asks off', () => {
+  test('[Success] When: the person continues and turns asks off ; Should: run this call and later levels with no question, and store the choice', async ($, on) => {
+    const { asked, ran, measure, call, store } = await gate($, on, ['Continue, and turn asks off'])
+
+    await measure(80)
+    await call('a')
+    await measure(80, OVERRUN)
+    await call('b')
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['a', 'b'])
+    expect(store.asksOff).toBe(true)
+  })
+
+  test('[Success] When: the person turns asks off at a level that blocks ; Should: run this call and the next', { options: { context_full_action: 'block' } }, async ($, on) => {
+    const { asked, ran, measure, call, store } = await gate($, on, ['Turn asks off'])
+
+    await measure(80)
+    await call('a')
+    await call('b')
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['a', 'b'])
+    expect(store.asksOff).toBe(true)
+  })
+
+  test('[Success] When: two calls wait on one question that turns asks off ; Should: run both and ask once', async ($, on) => {
+    const open = deferred()
+    const { asked, ran, measure, call, clock } = await gate($, on, [open.promise])
+
+    await measure(80)
+    const waiting = [call('a'), call('b')]
+    await clock.advance(1)
+    open.resolve('Continue, and turn asks off')
+    await Promise.all(waiting)
+
+    expect(asked).toHaveLength(1)
+    expect(ran.sort()).toEqual(['a', 'b'])
+  })
+
+  test('[Success] When: the level changes while the question is open and the person turns asks off ; Should: run the call and ask nothing more', async ($, on) => {
+    const open = deferred()
+    const { asked, ran, measure, call, clock, store } = await gate($, on, [open.promise])
+
+    await measure(80)
+    const waiting = call('a')
+    await clock.advance(1)
+    await measure(80, OVERRUN)
+    open.resolve('Continue, and turn asks off')
+    await waiting
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['a'])
+    expect(store.asksOff).toBe(true)
+  })
+
+  test('[Success] When: asks were off before the session started ; Should: ask nothing and still tell Claude the level', async ($, on) => {
+    const contexts: unknown[] = []
+    const keepContext: Overrides = {
+      'prompt.submit': (_, e) => {
+        contexts.push(e.context)
+
+        return { text: e.text }
+      },
+    }
+    const { asked, ran, measure, call } = await gate($, on, [], ['terminal'], keepContext, { asksOff: true })
+
+    await measure(80)
+    await call('a')
+
+    expect(asked).toEqual([])
+    expect(ran).toEqual(['a'])
+    await submit($, 'hi')
+
+    expect(contexts).toEqual([[LIMIT_80]])
+  })
+
+  test('[Success] When: asks were off before a session that no surface draws ; Should: run the calls of a level that blocks', { options: { context_full_action: 'block' } }, async ($, on) => {
+    const { ran, measure, call } = await gate($, on, [], [], {}, { asksOff: true })
+
+    await measure(80)
+    await call('a')
+
+    expect(ran).toEqual(['a'])
+  })
+
+  test('[Success] When: another session turns asks off and on after a Block here ; Should: run the call while they are off and ask again after', async ($, on) => {
+    const { asked, ran, measure, call, store } = await gate($, on, ['Block', 'Continue'])
+
+    await measure(80)
+    await call('a')
+    store.asksOff = true
+    await call('b')
+    store.asksOff = false
+    await call('c')
+
+    expect(asked).toHaveLength(2)
+    expect(ran).toEqual(['b', 'c'])
+  })
+
+  test('[Success] When: asks go off and on after a Continue ; Should: keep the Continue', async ($, on) => {
+    const { asked, ran, measure, call, store } = await gate($, on, ['Continue'])
+
+    await measure(80)
+    await call('a')
+    store.asksOff = true
+    await call('b')
+    store.asksOff = false
+    await call('c')
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['a', 'b', 'c'])
+  })
+
+  test('[Fail] When: the stored choice cannot be read ; Should: ask as usual and log it', async ($, on) => {
+    const { asked, ran, logs, measure, call } = await gate($, on, ['Continue'], ['terminal'], { 'store.get': (_, e) => (e.key === 'asksOff' ? { deny: 'disk busy' } : { value: undefined }) })
+
+    await measure(80)
+    await call('a')
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['a'])
+    expect(logs).toContain('know-your-limits: the choice to turn asks off could not be read: HooksError: know-your-limits: $.store.get: disk busy')
+  })
+
+  const NO_WRITE: Overrides = { 'store.set': (_, e) => (e.key === 'asksOff' ? { deny: 'disk full' } : { value: undefined }) }
+  const NOT_STORED = 'know-your-limits: the choice to turn asks off could not be stored: HooksError: know-your-limits: $.store.set: disk full'
+
+  test('[Fail] When: the person continues and turns asks off but it cannot be stored ; Should: count as Continue and log it', async ($, on) => {
+    const { asked, ran, logs, measure, call } = await gate($, on, ['Continue, and turn asks off', 'Block'], ['terminal'], NO_WRITE)
+
+    await measure(80)
+    await call('a')
+    await call('b')
+
+    expect(asked).toHaveLength(1)
+    expect(ran).toEqual(['a', 'b'])
+    expect(logs).toContain(NOT_STORED)
+  })
+
+  test('[Fail] When: the person turns asks off at a level that blocks but it cannot be stored ; Should: refuse the call and ask again at the next one', { options: { context_full_action: 'block' } }, async ($, on) => {
+    const { asked, ran, logs, measure, call } = await gate($, on, ['Turn asks off', 'Keep blocked'], ['terminal'], NO_WRITE)
+
+    await measure(80)
+    const got = [await call('a'), await call('b')]
+
+    expect(got.map(one => one.deny)).toEqual([LIMIT_80, LIMIT_80])
+    expect(asked).toHaveLength(2)
+    expect(ran).toEqual([])
+    expect(logs).toContain(NOT_STORED)
+  })
+
+  test('[Fail] When: the guard fails at a level that blocks while asks are off ; Should: run the call', { options: { pace_over_action: 'block' } }, async ($, on) => {
+    const broken = { now: false }
+    on('state.get', (_, e, next) =>
+      broken.now && e.key === 'reading' ? { value: { value: { context: 10, rateLimits: 5 }, version: 1 } } : next(e),
+    )
+    const { ran, measure, call } = await gate($, on, [], ['terminal'], {}, { asksOff: true })
+
+    await measure(10, [{ kind: 'five_hour', percentUsed: 81, resetsAt: resetIn(2.5 * HOUR) }])
+    broken.now = true
+    const got = await call('a')
+
+    expect(got.deny).toBeUndefined()
+    expect(ran).toEqual(['a'])
+  })
+
+  test('[Success] When: the bell is pressed twice after a Block ; Should: turn asks off, turn them on, and ask again', async ($, on) => {
+    const { asked, ran, measure, call, store } = await gate($, on, ['Block', 'Continue'])
+
+    await measure(80)
+    await call('a')
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect([await labelOf(band, 'asks'), (await band.find({ type: 'Text', text: '\u{F009A}' }))?.props.color]).toEqual(['asks on', 'subtle'])
+    await band.press({ key: 'asks' })
+    expect([await labelOf(band, 'asks'), (await band.find({ type: 'Text', text: '\u{F009B}' }))?.props.color, store.asksOff]).toEqual(['asks off', 'warning', true])
+    await band.press({ key: 'asks' })
+    expect([await labelOf(band, 'asks'), store.asksOff]).toEqual(['asks on', false])
+    await call('b')
+    await band.unmount()
+
+    expect(asked).toHaveLength(2)
+    expect(ran).toEqual(['b'])
+  })
+
+  test('[Fail] When: the bell is pressed and the choice cannot be stored ; Should: keep asks on and log it', async ($, on) => {
+    const { logs, measure } = await gate($, on, [], ['terminal'], NO_WRITE)
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    await band.press({ key: 'asks' })
+
+    expect(await labelOf(band, 'asks')).toBe('asks on')
+    expect(logs).toContain(NOT_STORED)
+    await band.unmount()
+  })
+
+  test('[Success] When: another session changes the choice ; Should: draw the other bell after the next reading', async ($, on) => {
+    const { measure, store } = await gate($, on)
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    store.asksOff = true
+    await measure(11)
+
+    expect(await labelOf(band, 'asks')).toBe('asks off')
+    await band.unmount()
+  })
+
+  test('[Success] When: the asks button of the panel is pressed ; Should: turn asks off and name it in the footer', async ($, on) => {
+    const { measure, store } = await gate($, on)
+
+    await measure(10)
+    const panel = await $.ui.mount({ ...PANE, surface: 'terminal' })
+
+    expect([await labelOf(panel, 'asks'), (await panel.find({ key: 'asks' }))?.props.hotkey]).toEqual(['asks on', 'a'])
+    await panel.press({ key: 'asks' })
+    expect([await labelOf(panel, 'asks'), store.asksOff]).toEqual(['asks off', true])
+    await panel.unmount()
+  })
+
+  test('[Success] When: the panel is narrow ; Should: still draw the asks button', async ($, on) => {
+    const { measure, store } = await gate($, on)
+
+    await measure(10)
+    const panel = await $.ui.mount({ ...PANE, surface: 'terminal', props: { ...PANE.props, bodyColumns: 24 } })
+    await panel.press({ key: 'asks' })
+
+    expect(store.asksOff).toBe(true)
+    await panel.unmount()
+  })
+
+  test('[Success] When: the signs are set ; Should: draw them on the row', { options: { asks_on_symbol: 'on', asks_off_symbol: 'off' } }, async ($, on) => {
+    const { measure } = await gate($, on)
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await band.find({ type: 'Text', text: 'on' })).toBeDefined()
+    await band.press({ key: 'asks' })
+    expect(await band.find({ type: 'Text', text: 'off' })).toBeDefined()
+    await band.unmount()
+  })
 })
 
 test('AskUserQuestion is never gated', { options: { context_full_action: 'block' } }, async ($, on) => {
@@ -5173,14 +5467,14 @@ describe('the status tool', () => {
     expect(String(result).split('\n').slice(0, 2)).toEqual(['context: 10% used, level ok, next level warm at 35%', 'rate-limit windows: none (no subscription)'])
   })
 
-  const gated: { name: string; options: PluginOptions; asked: number }[] = [
-    { name: '[Success] When: the context level blocks ; Should: answer the status and refuse another tool', options: { context_full_action: 'block' }, asked: 0 },
-    { name: '[Success] When: the context level asks ; Should: answer the status with no question', options: {}, asked: 1 },
+  const gated: { name: string; options: PluginOptions; answer: string; asked: number }[] = [
+    { name: '[Success] When: the context level blocks ; Should: answer the status with no question and refuse another tool', options: { context_full_action: 'block' }, answer: 'Keep blocked', asked: 1 },
+    { name: '[Success] When: the context level asks ; Should: answer the status with no question', options: {}, answer: 'Block', asked: 1 },
   ]
 
   for (const row of gated) {
     test(row.name, { options: row.options }, async ($, on) => {
-      const { asked, measure, call } = await gate($, on, ['Block'])
+      const { asked, measure, call } = await gate($, on, [row.answer])
 
       await measure(80)
       const status = await askStatus($)
@@ -7252,6 +7546,7 @@ describe('the old context level and a new session', () => {
     { name: '[Success] When: another session is resumed after a Block for the context alone ; Should: drop the Block', reason: 'resume', options: {}, rates: [], answer: 'Block', isRead: false, pace: undefined, asked: 1, ran: ['b'], denial: /^$/ },
     { name: '[Success] When: the session is cleared after a Block with a pace level that asks ; Should: keep blocking for the pace alone', reason: 'clear', options: {}, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: [], denial: ONLY_HOT_PACE },
     { name: '[Success] When: another session is resumed after a Block with a pace level that asks ; Should: keep blocking for the pace alone', reason: 'resume', options: {}, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: [], denial: ONLY_HOT_PACE },
+    { name: '[Success] When: the session is cleared after the person keeps a pace level that blocks ; Should: refuse with no other question', reason: 'clear', options: { pace_hot_action: 'block' }, rates: HOT_PACE, answer: 'Keep blocked', isRead: false, pace: 'hot', asked: 1, ran: [], denial: ONLY_HOT_PACE },
     { name: '[Success] When: the session is cleared after a Block with a pace level that only alerts ; Should: drop the Block', reason: 'clear', options: { pace_hot_action: 'alert' }, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: ['b'], denial: /^$/ },
     { name: '[Success] When: another session is resumed after a Block with a pace level that only alerts ; Should: drop the Block', reason: 'resume', options: { pace_hot_action: 'alert' }, rates: HOT_PACE, answer: 'Block', isRead: false, pace: 'hot', asked: 1, ran: ['b'], denial: /^$/ },
   ]
@@ -8745,7 +9040,7 @@ test('[Success] When: the reset moves after another session is resumed ; Should:
 })
 
 describe('a swap that loses a read or a write', () => {
-  const kept = ['samples', 'latches', 'held', 'reading', 'history', 'sections', 'pane', 'armedFor', 'pending', 'levels', 'dropped', 'grant', 'answered']
+  const kept = ['samples', 'latches', 'held', 'reading', 'history', 'sections', 'pane', 'asksOff', 'armedFor', 'pending', 'levels', 'dropped', 'grant', 'answered']
 
   test('[Fail] When: the time to end runs out before the last look ; Should: carry the first look', async ($, on) => {
     const { to, bank, refuse, swap } = await swapWorld($, on)
@@ -8794,6 +9089,7 @@ describe('a swap that loses a read or a write', () => {
     { name: '[Fail] When: the history is refused ; Should: log it and carry the rest', key: 'history', what: 'window history' },
     { name: '[Fail] When: the sections are refused ; Should: log it and carry the rest', key: 'sections', what: 'panel sections' },
     { name: '[Fail] When: the panel is refused ; Should: log it and carry the rest', key: 'pane', what: 'open panel' },
+    { name: '[Fail] When: the asks button is refused ; Should: log it and carry the rest', key: 'asksOff', what: 'asks button' },
     { name: '[Fail] When: the armed reset is refused ; Should: log it and carry the rest', key: 'armedFor', what: 'reset timer' },
   ]
 

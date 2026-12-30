@@ -58,6 +58,7 @@ const panel = (band: BandInput, fresh: PanelInput['fresh']): PanelInput => ({
   columns: 34,
   placement: 'dock',
   sections: { summary: false, help: false },
+  isAsksOff: false,
 })
 
 const HOT = Date.UTC(2026, 11, 29, 14, 36)
@@ -548,6 +549,8 @@ const HELP_LINES = [
   `${FIRE}        burst`,
   '--       reset, no reading',
   'n/a      warming up, no level yet',
+  '\u{F009A}        may ask or block tools',
+  '\u{F009B}        asks and blocks nothing',
   '',
   'marks',
   '·        none, or between items',
@@ -560,23 +563,26 @@ const HELP_LINES = [
   'keys',
   's        summary',
   'h        help',
+  'a        asks on or off',
   'Esc      close',
   '',
   'settings',
   '/config  rows of this mod',
 ]
 
+const BELLS = { on: '\u{F009A}', off: '\u{F009B}' }
+
 describe('HELP', () => {
   test('[Success] When: the help is drawn ; Should: give the approved text line by line', () => {
-    expect(HELP(FIRE).map(plain)).toEqual(HELP_LINES)
+    expect(HELP(FIRE, BELLS).map(plain)).toEqual(HELP_LINES)
   })
 
   test('[Success] When: the help is drawn ; Should: keep every line within 34 columns', () => {
-    expect(HELP(FIRE).filter(row => [...plain(row)].length > 34)).toEqual([])
+    expect(HELP(FIRE, BELLS).filter(row => [...plain(row)].length > 34)).toEqual([])
   })
 
   test('[Success] When: the help is drawn ; Should: draw each sample in the color it has on screen', () => {
-    expect(HELP(FIRE).map(row => row[0]?.color)).toEqual([
+    expect(HELP(FIRE, BELLS).map(row => row[0]?.color)).toEqual([
       undefined,
       undefined,
       undefined,
@@ -603,6 +609,8 @@ describe('HELP', () => {
       'error',
       'inactive',
       'inactive',
+      'subtle',
+      'warning',
       undefined,
       undefined,
       undefined,
@@ -611,6 +619,7 @@ describe('HELP', () => {
       undefined,
       undefined,
       'inactive',
+      undefined,
       undefined,
       undefined,
       undefined,
@@ -623,7 +632,7 @@ describe('HELP', () => {
   })
 
   test('[Success] When: the help is drawn ; Should: draw the title and the section headings bold, and nothing else', () => {
-    expect(HELP(FIRE).flatMap(row => row.filter(span => span.isBold === true).map(span => span.text))).toEqual([
+    expect(HELP(FIRE, BELLS).flatMap(row => row.filter(span => span.isBold === true).map(span => span.text))).toEqual([
       'help                       [h]',
       'bar',
       'card',
@@ -635,8 +644,12 @@ describe('HELP', () => {
     ])
   })
 
+  test('[Success] When: a configured sign is longer than its column ; Should: keep one space before the text', () => {
+    expect(HELP('burst-now!', BELLS).map(plain)).toContain('burst-now! burst')
+  })
+
   test('[Success] When: the help draws the levels ; Should: draw each level name in its color', () => {
-    expect(HELP(FIRE)[33]).toEqual([
+    expect(HELP(FIRE, BELLS)[35]).toEqual([
       { text: 'ok', color: 'inactive' },
       { text: '  ' },
       { text: 'warm', color: 'warning' },
@@ -786,12 +799,14 @@ describe('panelRows', () => {
 
   test('[Success] When: the sections are open or closed ; Should: label each footer button with its glyph', () => {
     for (const row of [
-      { name: '[Success] When: both sections are closed ; Should: label both with the closed glyph', sections: { summary: false, help: false }, footer: { summary: '▸ summary', help: '▸ help' } },
-      { name: '[Success] When: only the summary is open ; Should: label it with the open glyph', sections: { summary: true, help: false }, footer: { summary: '▾ summary', help: '▸ help' } },
-      { name: '[Success] When: only the help is open ; Should: label it with the open glyph', sections: { summary: false, help: true }, footer: { summary: '▸ summary', help: '▾ help' } },
-      { name: '[Success] When: both sections are open ; Should: label both with the open glyph', sections: { summary: true, help: true }, footer: { summary: '▾ summary', help: '▾ help' } },
-    ] satisfies { name: string; sections: PanelInput['sections']; footer: { summary: string; help: string } }[]) {
-      const rows = panelRows({ ...panel(BOARD, null), placement: 'dock', columns: 71, sections: row.sections })
+      { name: '[Success] When: both sections are closed ; Should: label both with the closed glyph', sections: { summary: false, help: false }, isAsksOff: false, columns: 71, footer: { summary: '▸ summary', help: '▸ help', asks: 'asks on', isSplit: false } },
+      { name: '[Success] When: only the summary is open ; Should: label it with the open glyph', sections: { summary: true, help: false }, isAsksOff: false, columns: 71, footer: { summary: '▾ summary', help: '▸ help', asks: 'asks on', isSplit: false } },
+      { name: '[Success] When: only the help is open ; Should: label it with the open glyph', sections: { summary: false, help: true }, isAsksOff: false, columns: 71, footer: { summary: '▸ summary', help: '▾ help', asks: 'asks on', isSplit: false } },
+      { name: '[Success] When: both sections are open ; Should: label both with the open glyph', sections: { summary: true, help: true }, isAsksOff: false, columns: 71, footer: { summary: '▾ summary', help: '▾ help', asks: 'asks on', isSplit: false } },
+      { name: '[Success] When: asks are off at 38 columns ; Should: name it and keep one line', sections: { summary: false, help: false }, isAsksOff: true, columns: 38, footer: { summary: '▸ summary', help: '▸ help', asks: 'asks off', isSplit: false } },
+      { name: '[Success] When: the panel has 37 columns ; Should: give the asks button its own line', sections: { summary: false, help: false }, isAsksOff: true, columns: 37, footer: { summary: '▸ summary', help: '▸ help', asks: 'asks off', isSplit: true } },
+    ] satisfies { name: string; sections: PanelInput['sections']; isAsksOff: boolean; columns: number; footer: { summary: string; help: string; asks: string; isSplit: boolean } }[]) {
+      const rows = panelRows({ ...panel(BOARD, null), placement: 'dock', columns: row.columns, sections: row.sections, isAsksOff: row.isAsksOff })
 
       expect(rows.footer, row.name).toEqual(row.footer)
     }
@@ -848,10 +863,10 @@ describe('width', () => {
       let failure: string | null = null
 
       for (let columns = 24; columns <= 200 && failure === null; columns++) {
-        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, isAutoCompactOn: true, columns, placement: row.placement, sections: row.sections })
+        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, isAutoCompactOn: true, isAsksOff: true, columns, placement: row.placement, sections: row.sections })
         const over = [...rows.help, ...rows.cards].map(plain).find(text => width(text) > columns)
         const band = plain(fit(compact(row.band), columns - 4))
-        const footer = `s: ${rows.footer.summary}   h: ${rows.footer.help}`
+        const footer = `s: ${rows.footer.summary}   h: ${rows.footer.help}${rows.footer.isSplit ? '' : `   a: ${rows.footer.asks}`}`
 
         if (width(footer) > columns) {
           failure = `${columns}: ${footer}`
@@ -886,11 +901,11 @@ describe('glyphs', () => {
       const strays = new Set<string>()
 
       for (let columns = 24; columns <= 200; columns++) {
-        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, isAutoCompactOn: true, columns, placement: row.placement, sections: row.sections })
+        const rows = panelRows({ band: row.band, fresh: STRESS_FRESH, isAutoCompactOn: true, isAsksOff: true, columns, placement: row.placement, sections: row.sections })
 
         for (const text of [...[...rows.help, ...rows.cards, fit(compact(row.band), columns - 4)].map(plain), rows.footer.summary, rows.footer.help]) {
           nonAscii(text)
-            .filter(char => !GLYPHS.includes(char) && char !== row.band.config.symbol)
+            .filter(char => !GLYPHS.includes(char) && char !== row.band.config.symbol && !Object.values(BELLS).includes(char))
             .forEach(char => strays.add(char))
         }
       }
@@ -911,13 +926,13 @@ describe('glyphs', () => {
     }
   })
 
-  test('[Success] When: the help is drawn ; Should: name every listed glyph and the burst symbol', () => {
-    const text = HELP(FIRE).map(plain).join('\n')
+  test('[Success] When: the help is drawn ; Should: name every listed glyph, the burst symbol and both bells', () => {
+    const text = HELP(FIRE, BELLS).map(plain).join('\n')
 
-    expect([...GLYPHS, FIRE].filter(glyph => !text.includes(glyph))).toEqual([])
+    expect([...GLYPHS, FIRE, BELLS.on, BELLS.off].filter(glyph => !text.includes(glyph))).toEqual([])
   })
 
   test('[Success] When: the help is drawn ; Should: draw no character outside ASCII that is not on the glyph list or the burst symbol', () => {
-    expect(HELP(FIRE).flatMap(row => nonAscii(plain(row))).filter(char => !GLYPHS.includes(char) && char !== FIRE)).toEqual([])
+    expect(HELP(FIRE, BELLS).flatMap(row => nonAscii(plain(row))).filter(char => !GLYPHS.includes(char) && char !== FIRE && !Object.values(BELLS).includes(char))).toEqual([])
   })
 })
