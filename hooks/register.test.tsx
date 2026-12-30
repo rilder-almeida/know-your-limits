@@ -680,7 +680,7 @@ const PANE = {
   },
 } as const
 
-const OPEN_ARGS = { id: 'know-your-limits', title: 'know-your-limits', focus: true, closeOnEscape: true }
+const OPEN_ARGS = { id: 'know-your-limits', title: 'know-your-limits', focus: true, closeOnEscape: true, columns: 40 }
 
 const usedRow = (id: ContextCategory['id'], tokens: number): ContextCategory => ({ id, name: id ?? 'other', tokens, color: 'inactive', isDeferred: false, kind: 'used' })
 

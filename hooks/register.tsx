@@ -1158,7 +1158,7 @@ const statusNow = async ($: EngineInterface, config: Ladders): Promise<string> =
   return status(band, freshOf(usage.context.breakdown), idle, isAutoCompactOn(usage))
 }
 
-const PANE = { id: 'know-your-limits', title: 'know-your-limits', focus: true, closeOnEscape: true } as const
+const PANE = { id: 'know-your-limits', title: 'know-your-limits', focus: true, closeOnEscape: true, columns: 40 } as const
 
 const SECTIONS = ['summary', 'help'] as const
 
