@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, EngineInterface, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, ToolSpec, TurnUsage } from 'claude-code'
+import type { AgentInfo, AgentReportInput, AgentReportResult, Args, ContextCategory, EngineInterface, Hook, On, PaneCloseInput, PaneOpenArgs, PluginOptions, Register, RenderSurface, SessionContextBreakdown, SessionPromptCache, SessionRateLimit, SessionState, SessionUsage, ToolCallResult, ToolSpec, TurnUsage } from 'claude-code'
 import type { Engine, Mounted } from 'claude-code/testing'
 
 import { register } from './register'
@@ -758,6 +758,38 @@ describe('the panel', () => {
     await band.press({ key: 'panel' })
 
     expect([closed, await labelOf(band, 'panel'), opens.length]).toEqual(['[details]', '[close]', 2])
+    await band.unmount()
+  })
+
+  const closer: { name: string; register: Register } = {
+    name: 'closer',
+    register: on => {
+      on('command.run', { command: 'close-it' }, async $ => {
+        await $.ui.close({ id: 'know-your-limits' })
+
+        return {}
+      })
+    },
+  }
+
+  test('[Success] When: the pane closes with no press of [close] ; Should: read [details]', { plugins: [closer] }, async ($, on) => {
+    const listed = { isOpen: true }
+    const { measure, closes } = await harness($, on, {
+      'ui.panes': () => ({ value: listed.isOpen ? [{ id: 'know-your-limits', title: 'know-your-limits', isShown: true, isFocused: false, isPlaced: true }] : [] }),
+      'ui.close': () => {
+        listed.isOpen = false
+
+        return { value: undefined }
+      },
+    })
+
+    await measure(10)
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+
+    expect(await labelOf(band, 'panel')).toBe('[close]')
+    await $.command.run({ command: 'close-it', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 80 } })
+
+    expect([closes.length, await labelOf(band, 'panel')]).toEqual([1, '[details]'])
     await band.unmount()
   })
 
