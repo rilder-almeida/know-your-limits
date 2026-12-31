@@ -2,5 +2,5 @@
   "name": "know-your-limits",
   "description": "know-your-limits: a Claude Code mod that alerts, asks or blocks as the context window fills and the rate-limit pace runs hot.",
   "owner": { "name": "Rilder Almeida" },
-  "plugins": [{ "name": "know-your-limits", "source": "./" }]
+  "plugins": [{ "name": "know-your-limits", "source": { "source": "github", "repo": "rilder-almeida/know-your-limits", "ref": "stable" } }]
 }
